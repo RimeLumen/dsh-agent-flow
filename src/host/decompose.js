@@ -32,7 +32,12 @@ function matchTool(text, toolNames) {
 
 export function decomposePrompt(text, catalog) {
   const catalogSafe = catalog ?? {}
-  const toolNames = (catalogSafe.tools ?? []).map((t) => t.name)
+  // R6 修复（真机刷屏 + 高占用）：调用方传的 tools 有两种形态——名字数组（index.js auto-draft）
+  // 与对象数组（{ name }）。此前固定 .map((t) => t.name) 把名字数组映射成 undefined，
+  // matchTool 读 undefined.length 每条消息抛错。此处统一兼容两形态。
+  const toolNames = (catalogSafe.tools ?? [])
+    .map((t) => (typeof t === 'string' ? t : t?.name))
+    .filter((name) => typeof name === 'string' && name.length >= 3)
   const steps = splitSteps(text)
   if (steps.length === 0) return { isTrivial: true, phases: [] }
   const phases = []
