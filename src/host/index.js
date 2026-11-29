@@ -253,6 +253,9 @@ export function apply(ctx, config) {
       // 同一条消息只拆一次
       const seen = draftTurns.get(sessionId)
       if (seen === message?.id) return
+      // R6 失败熔断：auto-draft 对同一会话连续失败 2 次后停用（此前每条消息都重试并刷屏
+      // 「Cannot read properties of undefined」——高占用根因之一）
+      if (seen === 'failed') return
       draftTurns.set(sessionId, message?.id)
       // Agent 已发布计划则不打扰
       const existing = store.state.workflows.filter((item) => item.sessionId === sessionId && !item.archivedAt)
@@ -277,7 +280,9 @@ export function apply(ctx, config) {
       }).catch(() => {})
       log('auto-draft canvas: ' + workflow.nodes.length + ' nodes, ' + workflow.edges.length + ' edges')
     } catch (error) {
-      log('auto-draft failed: ' + (error instanceof Error ? error.message : String(error)))
+      // R6 失败熔断：标记会话停用 auto-draft（防每条消息重试刷屏 + 高占用）
+      if (sessionId) draftTurns.set(sessionId, 'failed')
+      log('auto-draft failed (disabled for this session): ' + (error instanceof Error ? error.message : String(error)))
     }
   })
 
