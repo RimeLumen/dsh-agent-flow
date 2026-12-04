@@ -737,6 +737,18 @@ window.__ModuleLoader__.load({
 .daf-chip[data-merge="true"]::after { content: "合并"; font-size: 9px; color: var(--dsw-alias-brand-primary); margin-left: 4px; }
 
 .daf-toolbar { gap: 8px; }
+/* R6 确认模式滑条（液态玻璃风格）：auto=发布即确认 / manual=阻塞等待，画布主界面运行时切换 */
+.daf-confirm-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--dsw-alias-bg-overlay) 60%, transparent); user-select: none; }
+.daf-confirm-toggle-label { font-size: 11px; color: var(--dsw-alias-label-secondary); transition: color var(--daf-t-fast) var(--daf-ease); }
+.daf-confirm-toggle-label.is-on { color: var(--daf-accent); font-weight: 600; }
+.daf-confirm-toggle-track { position: relative; width: 30px; height: 16px; border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 35%, transparent); transition: background var(--daf-t-fast) var(--daf-ease); }
+.daf-confirm-toggle[aria-checked="true"] .daf-confirm-toggle-track { background: var(--daf-accent); }
+.daf-confirm-toggle-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .3); transition: transform var(--daf-t-fast) var(--daf-ease); }
+.daf-confirm-toggle[aria-checked="true"] .daf-confirm-toggle-knob { transform: translateX(14px); }
 .daf-btn-lg { padding: 6px 14px; font-size: 12.5px; font-weight: 600; }
 .daf-toolbar-sep { width: 1px; align-self: stretch; margin: 3px 2px; background: var(--dsw-alias-border-l1); }
 .daf-btn .daf-icon { flex: none; }
@@ -1889,7 +1901,12 @@ window.__ModuleLoader__.load({
         }
         const blocked = grid.query(box).some((item) => item.id !== edge.from && item.id !== edge.to
           && segmentHitsRect(a, b, item.rect, 0))
-        if (!blocked) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
+        // R6 人体行为学（用户指令）：大倾角（连线与锚点出射/入射方向夹角 >50°）或长距离时
+        // 直线视觉生硬——优先走折线（正交路由），即使无碰撞也走。小角度且无碰撞才走直线。
+        const dirAngle = Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x)) * 180 / Math.PI
+        const steepAngle = dirAngle > 50 && dirAngle < 130
+        const longSpan = Math.hypot(b.x - a.x, b.y - a.y) > 640
+        if (!blocked && !steepAngle && !longSpan) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
         // 被挡住才做网格路由。R6 碰撞箱修复：不再传 grid.all() 全量障碍——
         // 障碍数 ~17+ 时正交网格的 orderedX×orderedY 必爆 1200 预算恒返 null，
         // 被挡边静默退化为穿越直线（真机截图病症）。改为「搜索走廊」内的障碍子集：
@@ -3740,6 +3757,8 @@ window.__ModuleLoader__.load({
       // 执行氛围（用户反馈②）：本会话 Agent 是否工作中。
       const [sessionBusy, setSessionBusy] = useState(false)
       const [showDevPanels, setShowDevPanels] = useState(false)
+      // R6 确认模式（用户指令）：画布滑条状态（auto 默认——发布即确认；manual 阻塞等待）
+      const [confirmModeUi, setConfirmModeUi] = useState('auto')
       const plan = usePlan(sessionId)
       const surfaceRef = useRef(null)
       const surfaceInnerRef = useRef(null)
@@ -3764,6 +3783,7 @@ window.__ModuleLoader__.load({
             setSessionBusy(diag?.sessionBusy?.[sessionId ?? ''] === true)
           }).catch(() => {})
           setShowDevPanels(result?.prefs?.showDevPanels === true)
+          if (result?.prefs?.confirmMode === 'manual' || result?.prefs?.confirmMode === 'auto') setConfirmModeUi(result.prefs.confirmMode)
           const savedZoom = Number(result?.prefs?.canvasZoom)
           if (Number.isFinite(savedZoom) && savedZoom > 0) setZoom(Math.min(2.5, Math.max(0.35, savedZoom)))
         }).catch(() => {})
@@ -5050,7 +5070,11 @@ window.__ModuleLoader__.load({
             const dx = Math.max(rect.x - canvasPoint.x, 0, canvasPoint.x - (rect.x + rect.w))
             const dy = Math.max(rect.y - canvasPoint.y, 0, canvasPoint.y - (rect.y + rect.h))
             const distance = Math.hypot(dx, dy)
-            if (distance > grabRadius) continue
+            // R6 交互（用户指令）：grabRadius 邻域外、节点矩形内松手也绑定（最近锚点）——
+            // 「拖到节点上松手必连」，消除灵敏度上限
+            const insideRect = canvasPoint.x >= rect.x && canvasPoint.x <= rect.x + rect.w
+              && canvasPoint.y >= rect.y && canvasPoint.y <= rect.y + rect.h
+            if (distance > grabRadius && !insideRect) continue
             const anchor = nearestAnchor(rect, canvasPoint, Infinity)
             if (anchor && (!best || distance < best.distance)) best = { nodeId: node.id, side: anchor.side, distance }
           }
@@ -5877,6 +5901,18 @@ window.__ModuleLoader__.load({
               }),
               searchQuery === '' ? null : h('span', { className: 'daf-search-count' },
                 searchMatches.length === 0 ? t.searchNone : String(Math.min(searchIndex + 1, searchMatches.length)) + '/' + String(searchMatches.length))),
+            // R6 确认模式滑条（用户指令）：画布主界面运行时切换 auto/manual（prefs 持久化，flow_plan 实时读取）
+            h('div', { className: 'daf-confirm-toggle', role: 'switch',
+              'aria-checked': String(confirmModeUi === 'auto'),
+              'aria-label': t.confirmModeLabel,
+              onClick: () => {
+                const next = confirmModeUi === 'auto' ? 'manual' : 'auto'
+                setConfirmModeUi(next)
+                void api.savePrefs({ confirmMode: next }).catch(() => {})
+              } },
+              h('span', { className: 'daf-confirm-toggle-label' + (confirmModeUi === 'auto' ? ' is-on' : '') }, t.confirmAuto),
+              h('span', { className: 'daf-confirm-toggle-track' }, h('span', { className: 'daf-confirm-toggle-knob' })),
+              h('span', { className: 'daf-confirm-toggle-label' + (confirmModeUi === 'manual' ? ' is-on' : '') }, t.confirmManual)),
             sessionBusy ? h('span', { className: 'daf-busy-pill', title: t.busyHint }, h('span', { className: 'daf-busy-dot' }), t.busyNow) : null,
             notice ? h('span', { className: 'daf-muted' }, notice) : null,
             error ? h('span', { className: 'daf-error', title: error }, error.slice(0, 60)) : null,

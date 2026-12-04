@@ -45,6 +45,18 @@
 .daf-chip[data-merge="true"]::after { content: "合并"; font-size: 9px; color: var(--dsw-alias-brand-primary); margin-left: 4px; }
 
 .daf-toolbar { gap: 8px; }
+/* R6 确认模式滑条（液态玻璃风格）：auto=发布即确认 / manual=阻塞等待，画布主界面运行时切换 */
+.daf-confirm-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; cursor: pointer;
+  background: color-mix(in srgb, var(--dsw-alias-bg-overlay) 60%, transparent); user-select: none; }
+.daf-confirm-toggle-label { font-size: 11px; color: var(--dsw-alias-label-secondary); transition: color var(--daf-t-fast) var(--daf-ease); }
+.daf-confirm-toggle-label.is-on { color: var(--daf-accent); font-weight: 600; }
+.daf-confirm-toggle-track { position: relative; width: 30px; height: 16px; border-radius: 999px;
+  background: color-mix(in srgb, var(--dsw-alias-label-secondary) 35%, transparent); transition: background var(--daf-t-fast) var(--daf-ease); }
+.daf-confirm-toggle[aria-checked="true"] .daf-confirm-toggle-track { background: var(--daf-accent); }
+.daf-confirm-toggle-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .3); transition: transform var(--daf-t-fast) var(--daf-ease); }
+.daf-confirm-toggle[aria-checked="true"] .daf-confirm-toggle-knob { transform: translateX(14px); }
 .daf-btn-lg { padding: 6px 14px; font-size: 12.5px; font-weight: 600; }
 .daf-toolbar-sep { width: 1px; align-self: stretch; margin: 3px 2px; background: var(--dsw-alias-border-l1); }
 .daf-btn .daf-icon { flex: none; }

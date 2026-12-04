@@ -155,6 +155,8 @@
       // 执行氛围（用户反馈②）：本会话 Agent 是否工作中。
       const [sessionBusy, setSessionBusy] = useState(false)
       const [showDevPanels, setShowDevPanels] = useState(false)
+      // R6 确认模式（用户指令）：画布滑条状态（auto 默认——发布即确认；manual 阻塞等待）
+      const [confirmModeUi, setConfirmModeUi] = useState('auto')
       const plan = usePlan(sessionId)
       const surfaceRef = useRef(null)
       const surfaceInnerRef = useRef(null)
@@ -179,6 +181,7 @@
             setSessionBusy(diag?.sessionBusy?.[sessionId ?? ''] === true)
           }).catch(() => {})
           setShowDevPanels(result?.prefs?.showDevPanels === true)
+          if (result?.prefs?.confirmMode === 'manual' || result?.prefs?.confirmMode === 'auto') setConfirmModeUi(result.prefs.confirmMode)
           const savedZoom = Number(result?.prefs?.canvasZoom)
           if (Number.isFinite(savedZoom) && savedZoom > 0) setZoom(Math.min(2.5, Math.max(0.35, savedZoom)))
         }).catch(() => {})
@@ -1465,7 +1468,11 @@
             const dx = Math.max(rect.x - canvasPoint.x, 0, canvasPoint.x - (rect.x + rect.w))
             const dy = Math.max(rect.y - canvasPoint.y, 0, canvasPoint.y - (rect.y + rect.h))
             const distance = Math.hypot(dx, dy)
-            if (distance > grabRadius) continue
+            // R6 交互（用户指令）：grabRadius 邻域外、节点矩形内松手也绑定（最近锚点）——
+            // 「拖到节点上松手必连」，消除灵敏度上限
+            const insideRect = canvasPoint.x >= rect.x && canvasPoint.x <= rect.x + rect.w
+              && canvasPoint.y >= rect.y && canvasPoint.y <= rect.y + rect.h
+            if (distance > grabRadius && !insideRect) continue
             const anchor = nearestAnchor(rect, canvasPoint, Infinity)
             if (anchor && (!best || distance < best.distance)) best = { nodeId: node.id, side: anchor.side, distance }
           }
@@ -2292,6 +2299,18 @@
               }),
               searchQuery === '' ? null : h('span', { className: 'daf-search-count' },
                 searchMatches.length === 0 ? t.searchNone : String(Math.min(searchIndex + 1, searchMatches.length)) + '/' + String(searchMatches.length))),
+            // R6 确认模式滑条（用户指令）：画布主界面运行时切换 auto/manual（prefs 持久化，flow_plan 实时读取）
+            h('div', { className: 'daf-confirm-toggle', role: 'switch',
+              'aria-checked': String(confirmModeUi === 'auto'),
+              'aria-label': t.confirmModeLabel,
+              onClick: () => {
+                const next = confirmModeUi === 'auto' ? 'manual' : 'auto'
+                setConfirmModeUi(next)
+                void api.savePrefs({ confirmMode: next }).catch(() => {})
+              } },
+              h('span', { className: 'daf-confirm-toggle-label' + (confirmModeUi === 'auto' ? ' is-on' : '') }, t.confirmAuto),
+              h('span', { className: 'daf-confirm-toggle-track' }, h('span', { className: 'daf-confirm-toggle-knob' })),
+              h('span', { className: 'daf-confirm-toggle-label' + (confirmModeUi === 'manual' ? ' is-on' : '') }, t.confirmManual)),
             sessionBusy ? h('span', { className: 'daf-busy-pill', title: t.busyHint }, h('span', { className: 'daf-busy-dot' }), t.busyNow) : null,
             notice ? h('span', { className: 'daf-muted' }, notice) : null,
             error ? h('span', { className: 'daf-error', title: error }, error.slice(0, 60)) : null,

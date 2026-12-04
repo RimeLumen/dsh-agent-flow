@@ -191,9 +191,12 @@ export function setupFlowTools(deps, register) {
           // R4.5 就绪门：Store 构造即置空 state，load 完成前的早期调用会假阴性「还没有画布」
           await store.ready()
           const published = await plans.publish(sessionId, args)
+          // R6 确认模式（用户指令）：画布滑条运行时切换（prefs 优先），config 默认兜底
+          const activeConfirmMode = store.state.prefs?.confirmMode === 'manual' ? 'manual'
+            : store.state.prefs?.confirmMode === 'auto' ? 'auto' : confirmMode
           // R6 确认模式（用户指令）：默认 auto——发布即确认不阻塞（用户忙时不空等待）；
           // 画布保留，用户可随时调整，调整进入下一轮。manual 模式保持阻塞等待。
-          if (confirmMode !== 'manual') {
+          if (activeConfirmMode !== 'manual') {
             await plans.confirm(sessionId)
             const autoLines = [
               '计划已自动确认（自动确认模式，未阻塞等待）。画布上的流程可随时手动调整，调整会进入下一轮流程。',
