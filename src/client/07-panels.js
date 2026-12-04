@@ -69,6 +69,7 @@
 
     function InjectorBar(props) {
       const { ctx, sessionId, workspaceId } = props
+      guardRender('InjectorBar')
       const t = dictFor(ctx)
       // R6 防 #301 死循环（真机刷新即崩）：ctx/workspaceId 是 props 传入的对象引用，
       // 宿主每次渲染可能给新引用。若直接进 useCallback 依赖，reload 身份随渲染变化 →
