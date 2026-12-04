@@ -1,12 +1,13 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
 // 手动合并流程（V0.1 泳道版，用户指令①）：按「合并前的多个会话（源画布）」分配泳道，
-// 每个源画布占据一个水平条带（band），条带内保留源画布的相对布局——天然避免节点叠加。
-// 条带之间按选择顺序串行衔接（上一条带出口 → 下一条带入口），逻辑关系后续可扩展并行。
+// 每个源画布占据一条纵向列（band），列与列左右并排（平行），列内保留源画布相对布局——
+// 天然避免节点叠加，多会话来源一眼可分。
+// 列与列之间按选择顺序串行衔接（前一列出口 → 后一列入口），parallel 模式则各列独立。
 // lanes 元数据驱动客户端背景带渲染（laneBandsView），needsLayout 触发客户端自动布局兜底。
 import { normalizeWorkflow } from './model.js'
 
 const MAX_MERGE_SOURCES = 12
-const BAND_GAP = 200 // 条带间距（垂直方向，容纳衔接边与背景带 padding）
+const BAND_GAP = 200 // 泳道列间距（水平方向，容纳跨列衔接边与泳道背景带 padding）
 const BAND_X = 80
 
 export function mergeWorkflows(sources, context = {}) {
@@ -37,9 +38,11 @@ export function mergeWorkflows(sources, context = {}) {
   }
   const lanes = []
   const warnings = []
-  let previousExit = null // 上一条带的出口节点（串行衔接点）
-  let bandTop = 80
-  let bandBottom = bandTop
+  let previousExit = null // 上一条泳道的出口节点（串行衔接点）
+  // R6 平行泳道（用户指令）：泳道由「上下堆叠的水平条带」改为「左右并排的纵向列」——
+  // 每个源画布占据一条独立竖列（x 区间），列内保留源画布相对布局，列间距 BAND_GAP。
+  let bandLeft = BAND_X
+  let bandRight = BAND_X
 
   list.slice(0, MAX_MERGE_SOURCES).forEach((source, order) => {
     const label = (typeof source.name === 'string' && source.name.trim() !== '' ? source.name.trim() : `流程 ${order + 1}`).slice(0, 60)
@@ -50,9 +53,10 @@ export function mergeWorkflows(sources, context = {}) {
     }
     const minX = Math.min(...real.map((n) => Number(n.pos?.x) || 0))
     const minY = Math.min(...real.map((n) => Number(n.pos?.y) || 0))
-    const maxY = Math.max(...real.map((n) => (Number(n.pos?.y) || 0) + (Number(n.pos?.h) || 96)))
-    bandTop = lanes.length === 0 ? 80 : bandBottom + BAND_GAP
-    const bandBottomNew = bandTop + (maxY - minY)
+    const maxX = Math.max(...real.map((n) => (Number(n.pos?.x) || 0) + (Number(n.pos?.w) || 220)))
+    // R6 平行泳道：x 起点 = 前一列右缘 + 间距；y 起点固定 80（所有泳道顶部对齐）
+    bandLeft = lanes.length === 0 ? BAND_X : bandRight + BAND_GAP
+    const bandRightNew = bandLeft + (maxX - minX)
     const idMap = new Map()
     const laneNodeIds = []
     // 克隆源画布全部节点（保留内部拓扑与 pinned），坐标平移进本条带
@@ -62,8 +66,8 @@ export function mergeWorkflows(sources, context = {}) {
       idMap.set(raw.id, nextId)
       const clone = { ...JSON.parse(JSON.stringify(raw)), id: nextId, phaseId: undefined }
       clone.pos = {
-        x: (Number(raw.pos?.x) || 0) - minX + BAND_X,
-        y: (Number(raw.pos?.y) || 0) - minY + bandTop,
+        x: (Number(raw.pos?.x) || 0) - minX + bandLeft,
+        y: (Number(raw.pos?.y) || 0) - minY + 80,
       }
       nodes.push(clone)
       laneNodeIds.push(nextId)
@@ -93,7 +97,7 @@ export function mergeWorkflows(sources, context = {}) {
       if (cloned && cloned.pos.x > exitX) { exitX = cloned.pos.x; exitNode = clonedId }
     }
     previousExit = exitNode ?? laneNodeIds[laneNodeIds.length - 1]
-    bandBottom = Math.max(bandBottomNew, bandTop + 96)
+    bandRight = Math.max(bandRightNew, bandLeft + 220)
   })
 
   const workflow = normalizeWorkflow({

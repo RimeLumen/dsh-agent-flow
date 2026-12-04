@@ -2163,8 +2163,53 @@ window.__ModuleLoader__.load({
     }
 
 
+    /**
+     * 整理（用户指令）：每次点击都按当前情况重新分配。
+     * ① 定向回退：竖版（tb/star/radial）产出若明显偏高（h/w > 1.5），改用横版 chain
+     *    ——「自上而下不好排放就改自左而右」。
+     * ② 锚点重分配（reAnchorEdges）：全部连线按两端实际几何关系选锚点面，
+     *    替代各处硬编码 right→left——「默认锚点按实际情况分配」。
+     * ③ 重叠修复（resolveOverlaps）。
+     */
     function autoLayout(workflow) {
-      return resolveOverlaps(layoutWorkflow(workflow, workflow?.layout ?? 'chain'))
+      if (!workflow) return workflow
+      const preferred = workflow?.layout ?? 'chain'
+      const laid = layoutWorkflow(workflow, preferred)
+      const b = laid.nodes.reduce((acc, n) => ({
+        x: Math.min(acc.x, n.pos.x), y: Math.min(acc.y, n.pos.y),
+        maxX: Math.max(acc.maxX, n.pos.x + 220), maxY: Math.max(acc.maxY, n.pos.y + 96),
+      }), { x: Infinity, y: Infinity, maxX: -Infinity, maxY: -Infinity })
+      const w = Math.max(1, b.maxX - b.x)
+      const h = Math.max(1, b.maxY - b.y)
+      const final = (h / w > 1.5 && preferred !== 'chain') ? layoutWorkflow(workflow, 'chain') : laid
+      return reAnchorEdges(resolveOverlaps(final))
+    }
+
+    /** 锚点重分配：主轴（|dx| vs |dy|）决定出/入射面；同轴时按正负选左/右或上/下。 */
+    function reAnchorEdges(workflow) {
+      if (!workflow || !Array.isArray(workflow.edges)) return workflow
+      const byId = new Map(workflow.nodes.map((n) => [n.id, n]))
+      const W = 220, H = 96
+      let changed = 0
+      const edges = workflow.edges.map((edge) => {
+        const f = byId.get(edge.from)
+        const t = byId.get(edge.to)
+        if (!f || !t) return edge
+        const dx = (t.pos.x + W / 2) - (f.pos.x + W / 2)
+        const dy = (t.pos.y + H / 2) - (f.pos.y + H / 2)
+        let fromSide, toSide
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          fromSide = dx >= 0 ? 'right' : 'left'
+          toSide = dx >= 0 ? 'left' : 'right'
+        } else {
+          fromSide = dy >= 0 ? 'bottom' : 'top'
+          toSide = dy >= 0 ? 'top' : 'bottom'
+        }
+        const next = { ...edge, fromSide, toSide, customPath: undefined }
+        if (next.fromSide !== edge.fromSide || next.toSide !== edge.toSide) changed += 1
+        return next
+      })
+      return changed > 0 ? { ...workflow, edges } : workflow
     }
 
     /** 布局修复：重叠节点沿 y 网格下移到空位；钉住的不动。 */
