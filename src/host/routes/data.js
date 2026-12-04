@@ -31,6 +31,8 @@ export function dataRoutes(deps) {
           if (Number.isFinite(Number(body.planTimeoutMs))) prefs.planTimeoutMs = Math.max(5000, Math.min(3600000, Math.floor(Number(body.planTimeoutMs))))
           if (Number.isFinite(Number(body.canvasZoom))) prefs.canvasZoom = Math.max(0.35, Math.min(2.5, Number(body.canvasZoom)))
           if (typeof body.showDevPanels === 'boolean') prefs.showDevPanels = body.showDevPanels
+          // R6 确认模式（用户指令）：画布滑条运行时切换 auto/manual
+          if (typeof body.confirmMode === 'string' && ['auto', 'manual'].includes(body.confirmMode)) prefs.confirmMode = body.confirmMode
           state.prefs = prefs
           state.prefsLocked = true
           return prefs

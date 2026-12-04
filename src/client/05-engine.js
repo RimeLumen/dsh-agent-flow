@@ -488,7 +488,12 @@
         }
         const blocked = grid.query(box).some((item) => item.id !== edge.from && item.id !== edge.to
           && segmentHitsRect(a, b, item.rect, 0))
-        if (!blocked) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
+        // R6 人体行为学（用户指令）：大倾角（连线与锚点出射/入射方向夹角 >50°）或长距离时
+        // 直线视觉生硬——优先走折线（正交路由），即使无碰撞也走。小角度且无碰撞才走直线。
+        const dirAngle = Math.atan2(Math.abs(b.y - a.y), Math.abs(b.x - a.x)) * 180 / Math.PI
+        const steepAngle = dirAngle > 50 && dirAngle < 130
+        const longSpan = Math.hypot(b.x - a.x, b.y - a.y) > 640
+        if (!blocked && !steepAngle && !longSpan) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
         // 被挡住才做网格路由。R6 碰撞箱修复：不再传 grid.all() 全量障碍——
         // 障碍数 ~17+ 时正交网格的 orderedX×orderedY 必爆 1200 预算恒返 null，
         // 被挡边静默退化为穿越直线（真机截图病症）。改为「搜索走廊」内的障碍子集：
