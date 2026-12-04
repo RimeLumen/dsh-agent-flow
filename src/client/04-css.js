@@ -26,6 +26,9 @@
 @media (prefers-color-scheme: dark) {
   .daf-scope { --daf-accent: #818cf8; --daf-accent-hover: #a5b4fc; --daf-accent-soft: rgba(99, 102, 241, .16); --daf-canvas-bg: #14161a; }
 }
+/* P6 主题切换：data-theme 显式覆盖（跟随宿主时不设属性） */
+.daf-scope[data-theme="dark"] { --daf-accent: #818cf8; --daf-accent-hover: #a5b4fc; --daf-accent-soft: rgba(99, 102, 241, .16); --daf-canvas-bg: #14161a; }
+.daf-scope[data-theme="light"] { --daf-accent: #4f46e5; --daf-accent-hover: #4338ca; --daf-accent-soft: #eef2ff; --daf-canvas-bg: #f6f7f9; }
 .daf-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; width: 100%;
   padding: 6px 10px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
   background: var(--dsw-alias-bg-layer-1); container-type: inline-size; }
