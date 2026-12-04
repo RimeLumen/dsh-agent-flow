@@ -3768,6 +3768,9 @@ window.__ModuleLoader__.load({
       const [showDevPanels, setShowDevPanels] = useState(false)
       // R6 确认模式（用户指令）：画布滑条状态（auto 默认——发布即确认；manual 阻塞等待）
       const [confirmModeUi, setConfirmModeUi] = useState('auto')
+      // P6 主题切换（用户指令）：三档——跟随宿主（undefined）/亮（light）/暗（dark）
+      const [themeOverride, setThemeOverride] = useState(undefined)
+      const themeAttr = themeOverride !== undefined ? themeOverride : undefined
       // U2 框选多选（用户指令）：Alt+左键空白拖动 → 矩形相交节点进入多选集；
       // 多选集内节点可整体拖拽（复用容器拖拽的 childIds 通道），Esc/点单节点退出。
       const [selectionBox, setSelectionBox] = useState(null)
@@ -4788,7 +4791,16 @@ window.__ModuleLoader__.load({
         h(Btn, { onClick: () => tourGo(tourIndex >= 0 ? -1 : 0), disabled: !current, 'aria-pressed': String(tourIndex >= 0), title: t.tourHint }, t.tour),
         h(Btn, { onClick: () => { setMoreOpen(false); setMermaidText(''); setMermaidOpen(true) } }, t.mermaidImport),
         h(Btn, { onClick: () => setCompact((value) => !value) }, `${t.compact}: ${compact ? t.on : t.off}`),
-        h(Btn, { onClick: toggleContrast }, `${t.contrast}: ${highContrast ? t.on : t.off}`))
+        h(Btn, { onClick: toggleContrast }, `${t.contrast}: ${highContrast ? t.on : t.off}`),
+        // P6 主题切换（用户指令）：三档——跟随宿主（auto）/亮（light）/暗（dark）
+        h('div', { className: 'daf-more-group', role: 'group', 'aria-label': 'Theme' },
+          ['auto', 'light', 'dark'].map((mode) => h('button', {
+            key: mode,
+            type: 'button',
+            className: `daf-layout-btn daf-tip${(themeOverride ?? 'auto') === mode ? ' is-on' : ''}`,
+            'data-tip': mode === 'auto' ? 'Follow host theme' : mode === 'light' ? 'Light theme' : 'Dark theme',
+            onClick: () => setThemeOverride(mode === 'auto' ? undefined : mode),
+          }, mode === 'auto' ? 'Auto' : mode === 'light' ? '☀ Light' : '🌙 Dark'))))
 
       const validate = async () => {
         if (!current) return
@@ -5814,7 +5826,7 @@ window.__ModuleLoader__.load({
       }, [tourStops, focusNode])
 
       if (!current) {
-        return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-motion': motionOff ? 'off' : undefined, 'data-pan': spaceHeld ? 'true' : undefined, 'data-camera': cameraState, 'data-busy': sessionBusy ? 'true' : undefined, 'data-connecting': connecting ? 'true' : undefined, style: { height: '100%', minHeight: 0 } },
+        return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, 'data-pan': spaceHeld ? 'true' : undefined, 'data-camera': cameraState, 'data-busy': sessionBusy ? 'true' : undefined, 'data-connecting': connecting ? 'true' : undefined, style: { height: '100%', minHeight: 0 } },
           h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),
           h('div', { className: 'daf-canvas-root' },
             h('div', { className: 'daf-toolbar' },
@@ -5937,7 +5949,7 @@ window.__ModuleLoader__.load({
         return rows
       })()
 
-      return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-motion': motionOff ? 'off' : undefined, style: { height: '100%', minHeight: 0 } },
+      return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, style: { height: '100%', minHeight: 0 } },
         h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),
         h('div', { className: 'daf-canvas-root' },
             h('div', { className: 'daf-side-rail', role: 'toolbar', 'aria-orientation': 'vertical', 'aria-label': t.flowDock },
