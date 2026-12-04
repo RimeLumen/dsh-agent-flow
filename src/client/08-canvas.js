@@ -1714,6 +1714,29 @@
           .filter((item) => item.score > 0)
           .map((item) => item.id),
       )
+      // P2 视口裁剪（用户指令）：视口外的节点与边跳过渲染。豁免：选中边、拖拽预览、手柄。
+      const viewport = (() => {
+        const el = surfaceRef.current
+        if (!el) return null
+        return {
+          x: el.scrollLeft / (zoom || 1) - 200,
+          y: el.scrollTop / (zoom || 1) - 200,
+          w: el.clientWidth / (zoom || 1) + 400,
+          h: el.clientHeight / (zoom || 1) + 400,
+        }
+      })()
+      const inViewNode = (node) => {
+        if (!viewport) return true
+        return node.pos.x + NODE_WIDTH >= viewport.x && node.pos.x <= viewport.x + viewport.w
+          && node.pos.y + NODE_HEIGHT >= viewport.y && node.pos.y <= viewport.y + viewport.h
+      }
+      const inViewEdge = (edge) => {
+        if (!viewport) return true
+        const f = nodesById.get(edge.from)
+        const t = nodesById.get(edge.to)
+        if (!f || !t) return true
+        return inViewNode(f) || inViewNode(t)
+      }
       const edgeList = (current?.edges ?? []).map((edge) => {
         const from = nodesById.get(edge.from)
         const to = nodesById.get(edge.to)
@@ -1953,31 +1976,6 @@
         if (lane !== 0) return lane
         return (Number(x.pos?.y) || 0) - (Number(y.pos?.y) || 0)
       })
-      // P2 视口裁剪（用户指令）：视口（surface-wrap 可视区 / zoom）外的节点与边跳过渲染。
-      // 豁免：选中边、拖拽预览、手柄——交互元素永不裁。大画布全屏渲染面 = 视口而非 contentBounds。
-      const viewport = (() => {
-        const el = surfaceRef.current
-        if (!el) return null
-        return {
-          x: el.scrollLeft / (zoom || 1) - 200,
-          y: el.scrollTop / (zoom || 1) - 200,
-          w: el.clientWidth / (zoom || 1) + 400,
-          h: el.clientHeight / (zoom || 1) + 400,
-        }
-      })()
-      const inViewNode = (node) => {
-        if (!viewport) return true
-        return node.pos.x + NODE_WIDTH >= viewport.x && node.pos.x <= viewport.x + viewport.w
-          && node.pos.y + NODE_HEIGHT >= viewport.y && node.pos.y <= viewport.y + viewport.h
-      }
-      const inViewEdge = (edge) => {
-        if (!viewport) return true
-        const f = nodesById.get(edge.from)
-        const t = nodesById.get(edge.to)
-        if (!f || !t) return true
-        return inViewNode(f) || inViewNode(t)
-      }
-
       const nodesView = orderedNodes.filter((node) => inViewNode(node)).map((node) => {
         const status = statusOf(node.id)
         const nodeRun = run.nodes?.[node.id]
