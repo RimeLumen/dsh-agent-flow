@@ -16,6 +16,7 @@ import { RunRegistry } from './flow/scheduler.js'
 import { createEmptyWorkflow, normalizeWorkflow } from './flow/model.js'
 import { createPlanManager, phasesToWorkflow } from './plan.js'
 import { decomposePrompt } from './decompose.js'
+import { topologyHash } from './experience.js'
 import { composePrompt } from './compose.js'
 import { registerRoutes } from './routes/index.js'
 
@@ -234,12 +235,15 @@ export function apply(ctx, config) {
   ctx.on('agent/disposed', (payload) => {
     const sessionId = payload?.agent?.id ?? ''
     if (sessionId) draftTurns.delete(sessionId)
+    if (sessionId) draftHashes.delete(sessionId)
   })
 
   // 插件自主拆解（Q1/Q4）：用户消息进入 inbox 时，插件自己把提示词拆成阶段+子任务，
   // 连好线（复用 phasesToWorkflow 的边生成），产出 'auto-draft' 草稿画布。
   // 已有的 agent-plan 画布优先——不覆盖 Agent 自己画的流程。
   const draftTurns = new Map()
+  // R6 日志降噪：sessionId → 最近一次 auto-draft 的 topologyHash（同哈希不重复记日志）
+  const draftHashes = new Map()
   ctx.on('agent/inbox/inserted', ({ agent, message } = {}) => {
     try {
       const sessionId = agent?.id ?? ''
@@ -274,6 +278,15 @@ export function apply(ctx, config) {
         })),
       }, { sessionId, origin: 'auto-draft' })
       const workflow = built.workflow
+      // R6 内容级去重（真机日志刷屏治理）：同一会话若已存在拓扑相同的 auto-draft
+      // （按标题的 topologyHash，而非消息 id——DSH 会话恢复/replay 会以新消息 id 重放
+      // 同一内容，此前每条重放都触发 mutate + 落盘 + 日志），直接跳过。
+      const draftHash = topologyHash(workflow)
+      const stale = store.state.workflows.find((item) => item.sessionId === sessionId && item.origin === 'auto-draft' && !item.archivedAt)
+      if (stale && topologyHash(stale) === draftHash) {
+        draftTurns.set(sessionId, message?.id)
+        return
+      }
       void store.mutate((state) => {
         // 同会话已有草稿：替换（不堆积）
         const before = state.workflows.length
@@ -281,7 +294,11 @@ export function apply(ctx, config) {
         state.workflows.push(workflow)
         return state.workflows.length - before
       }).catch(() => {})
-      log('auto-draft canvas: ' + workflow.nodes.length + ' nodes, ' + workflow.edges.length + ' edges')
+      // R6 日志降噪：同一会话同一拓扑只记一次（内容哈希去重）
+      if (draftHashes.get(sessionId) !== draftHash) {
+        draftHashes.set(sessionId, draftHash)
+        log('auto-draft canvas: ' + workflow.nodes.length + ' nodes, ' + workflow.edges.length + ' edges')
+      }
     } catch (error) {
       // R6 失败熔断：标记会话停用 auto-draft（防每条消息重试刷屏 + 高占用）
       if (sessionId) draftTurns.set(sessionId, 'failed')
