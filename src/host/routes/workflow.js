@@ -101,7 +101,7 @@ export function workflowRoutes(deps) {
           }
           sources.push(workflow)
         }
-        const { workflow, warnings, error } = mergeWorkflows(sources, { sessionId: sources[0]?.sessionId, name: readString(body, 'name') })
+        const { workflow, warnings, error } = mergeWorkflows(sources, { sessionId: sources[0]?.sessionId, name: readString(body, 'name'), mode: readString(body, 'mode') })
         if (!workflow || error) {
           writeError(res, 400, new SelectionError('validation', error ?? '合并失败'))
           return
