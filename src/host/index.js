@@ -24,7 +24,7 @@ export const PLAN_FIRST_TEXT = [
   '在开始本轮任何实际工作之前：',
   '1) 调用 flow_plan，用 steps 数组把本轮流程画到画布上：每步至少一个 title，可按需给 kind / prompt / detail / optional / substeps；',
   '1b) 有阶段的任务改用 phases：Phase1/2/3 + 各自的 subtasks，逻辑前置用 reliesOn（写别的步骤标题）表达——顺序边是虚线、依赖边是实线带箭头，两者可以同时存在；还可以给 mode（task/design）与 layout（chain/star/radial）；',
-  '2) flow_plan 的返回里 status 说明用户的选择：confirmed 或 adjusted → 按画布上的流程开始执行（adjust 后以返回的 steps 为准）；skipped → 用户不想等待，直接开始；timeout → 按你画的流程继续，并在回复里说明未获确认；',
+  '2) flow_plan 默认为自动确认模式：返回 status=confirmed 即可开始执行（未阻塞等待）——画布上的流程用户可随时手动调整，调整会进入下一轮流程；若配置为 manual 模式，返回里 status 说明用户的选择：confirmed 或 adjusted → 按画布上的流程开始执行（adjust 后以返回的 steps 为准）；skipped → 用户不想等待，直接开始；timeout → 按你画的流程继续，并在回复里说明未获确认；',
   '3) 用户可能直接在画布上改流程或连线，执行时以流程节点为准，不要照抄最初的草稿；',
   '4) 每轮只画一次；本轮流程发生实质变化时重新调用 flow_plan 更新画布。',
   '5) 用户确认计划后开始执行时：用 flow_progress 上报进度——优先传 flow_plan 返回的节点 id（省 token）：{ nodeId, status: "running" }，完成 "succeeded"，失败 "failed"；连续多个状态变化可合并为一次 items 批量上报。画布会实时点亮对应节点与连线。',
@@ -67,6 +67,9 @@ function normalizeConfig(config) {
     planTimeoutMs: Number.isFinite(Number(input.planTimeoutMs))
       ? Math.max(5000, Math.min(3600000, Math.floor(Number(input.planTimeoutMs))))
       : 120000,
+    // R6 确认模式（用户指令）：默认 auto——flow_plan 发布后立即确认不阻塞（避免用户忙时空等待）；
+    // manual 保留旧行为（阻塞等待用户在画布确认/调整）。
+    confirmMode: input.confirmMode === 'manual' ? 'manual' : 'auto',
   }
 }
 
@@ -353,7 +356,7 @@ export function apply(ctx, config) {
     const tools = injected.get('tools')
     if (!tools || typeof tools.register !== 'function') return undefined
     // R6.1 工具定义文件化：注册流程移入 flow-tools.js（setupFlowTools），deps 显式注入
-    return setupFlowTools({ store, registry, plans, effectiveFor, configDefaults, log, toolRegistration }, (def) => tools.register(def))
+    return setupFlowTools({ store, registry, plans, effectiveFor, configDefaults, log, toolRegistration, confirmMode: configDefaults.confirmMode }, (def) => tools.register(def))
   })
 
   void store
