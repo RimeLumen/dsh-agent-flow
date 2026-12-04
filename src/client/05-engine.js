@@ -499,19 +499,19 @@
         // 被挡边静默退化为穿越直线（真机截图病症）。改为「搜索走廊」内的障碍子集：
         // 走廊 = 两锚点包围盒外扩 240px（覆盖折线合理绕行范围），预算内必出折线。
         const corridor = {
-          minX: Math.min(a.x, b.x) - 240, maxX: Math.max(a.x, b.x) + 240,
-          minY: Math.min(a.y, b.y) - 240, maxY: Math.max(a.y, b.y) + 240,
+          minX: Math.min(a.x, b.x) - 480, maxX: Math.max(a.x, b.x) + 480,
+          minY: Math.min(a.y, b.y) - 480, maxY: Math.max(a.y, b.y) + 480,
         }
         const full = grid.query(corridor)
           .filter((item) => item.id !== edge.from && item.id !== edge.to)
           .map((item) => item.rect)
-        const route = orthogonalRoute(fromRect, toRect, fromSide, toSide, full, { clearance: 10 })
+        const route = orthogonalRoute(fromRect, toRect, fromSide, toSide, full, { clearance: 14 })
         if (route) {
           // 路由质检（吸收 route-quality）：折线超过直线 2.5 倍视为过度绕行，回退直线。
           const straight = Math.hypot(b.x - a.x, b.y - a.y) || 1
           let polyline = 0
           for (let i = 1; i < route.length; i += 1) polyline += Math.hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y)
-          if (polyline / straight <= 3.5) return polylineToPath(route)
+          if (polyline / straight <= 4.5) return polylineToPath(route)
           // 回退前复查：直线若穿节点本体，宁要绕行折线也不要穿模直线（正确性优先于美观）
           const stillBlocked = full.some((rect) => segmentHitsRect(a, b, rect, 0))
           if (!stillBlocked) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
