@@ -35,6 +35,33 @@
                   className: 'daf-surface',
                   ref: surfaceInnerRef,
                   style: { transform: `scale(${zoom})` },
+                  onPointerDown: (event) => {
+                    // U1 自由起线（用户指令）：空白处左键按下即从「拖动方向上最近的节点」起线——
+                    // 不再必须精确命中节点上的锚点按钮（画布基本可用性）。节点/边/按钮不冒泡至此。
+                    if (event.button !== 0 || spaceHeldRef.current || connecting) return
+                    if (event.target.closest('.daf-node') || event.target.closest('.daf-edge-handle') || event.target.closest('button')) return
+                    const rect = surfaceInnerRef.current?.getBoundingClientRect()
+                    if (!rect) return
+                    const point = { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom }
+                    let best = null
+                    for (const node of current?.nodes ?? []) {
+                      const r = rectOfNode(node)
+                      const dx = Math.max(r.x - point.x, 0, point.x - (r.x + r.w))
+                      const dy = Math.max(r.y - point.y, 0, point.y - (r.y + r.h))
+                      const dist = Math.hypot(dx, dy)
+                      if (dist <= 160 && (!best || dist < best.dist)) best = { nodeId: node.id, dist }
+                    }
+                    if (!best) return
+                    const srcNode = nodesById.get(best.nodeId)
+                    if (!srcNode) return
+                    const r = rectOfNode(srcNode)
+                    const cx = r.x + r.w / 2
+                    const cy = r.y + r.h / 2
+                    const side = Math.abs(point.x - cx) >= Math.abs(point.y - cy) ? (point.x >= cx ? 'right' : 'left') : (point.y >= cy ? 'bottom' : 'top')
+                    setConnecting({ nodeId: best.nodeId, port: 'out', side })
+                    setPointerPos(point)
+                  },
+
                   onPointerMove: (event) => {
                     if (!connecting) return
                     const rect = surfaceInnerRef.current?.getBoundingClientRect()

@@ -5280,6 +5280,9 @@ window.__ModuleLoader__.load({
         const from = nodesById.get(edge.from)
         const to = nodesById.get(edge.to)
         if (!from || !to) return null
+        // P2 视口裁剪：选中/拖拽中的边豁免，其余按两端节点视口可见性
+        const edgePinned = edge.id === selectedEdgeId || (edgeDrag && edgeDrag.id === edge.id)
+        if (!edgePinned && !inViewEdge(edge)) return null
         const fromRect = rectOfNode(from)
         const toRect = rectOfNode(to)
         const fk = `${edge.from}|${edge.fromSide ?? 'right'}`
@@ -5512,7 +5515,32 @@ window.__ModuleLoader__.load({
         if (lane !== 0) return lane
         return (Number(x.pos?.y) || 0) - (Number(y.pos?.y) || 0)
       })
-      const nodesView = orderedNodes.map((node) => {
+      // P2 视口裁剪（用户指令）：视口（surface-wrap 可视区 / zoom）外的节点与边跳过渲染。
+      // 豁免：选中边、拖拽预览、手柄——交互元素永不裁。大画布全屏渲染面 = 视口而非 contentBounds。
+      const viewport = (() => {
+        const el = surfaceRef.current
+        if (!el) return null
+        return {
+          x: el.scrollLeft / (zoom || 1) - 200,
+          y: el.scrollTop / (zoom || 1) - 200,
+          w: el.clientWidth / (zoom || 1) + 400,
+          h: el.clientHeight / (zoom || 1) + 400,
+        }
+      })()
+      const inViewNode = (node) => {
+        if (!viewport) return true
+        return node.pos.x + NODE_WIDTH >= viewport.x && node.pos.x <= viewport.x + viewport.w
+          && node.pos.y + NODE_HEIGHT >= viewport.y && node.pos.y <= viewport.y + viewport.h
+      }
+      const inViewEdge = (edge) => {
+        if (!viewport) return true
+        const f = nodesById.get(edge.from)
+        const t = nodesById.get(edge.to)
+        if (!f || !t) return true
+        return inViewNode(f) || inViewNode(t)
+      }
+
+      const nodesView = orderedNodes.filter((node) => inViewNode(node)).map((node) => {
         const status = statusOf(node.id)
         const nodeRun = run.nodes?.[node.id]
         const isGroup = node.kind === 'group.steps'
@@ -6003,6 +6031,33 @@ window.__ModuleLoader__.load({
                   className: 'daf-surface',
                   ref: surfaceInnerRef,
                   style: { transform: `scale(${zoom})` },
+                  onPointerDown: (event) => {
+                    // U1 自由起线（用户指令）：空白处左键按下即从「拖动方向上最近的节点」起线——
+                    // 不再必须精确命中节点上的锚点按钮（画布基本可用性）。节点/边/按钮不冒泡至此。
+                    if (event.button !== 0 || spaceHeldRef.current || connecting) return
+                    if (event.target.closest('.daf-node') || event.target.closest('.daf-edge-handle') || event.target.closest('button')) return
+                    const rect = surfaceInnerRef.current?.getBoundingClientRect()
+                    if (!rect) return
+                    const point = { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom }
+                    let best = null
+                    for (const node of current?.nodes ?? []) {
+                      const r = rectOfNode(node)
+                      const dx = Math.max(r.x - point.x, 0, point.x - (r.x + r.w))
+                      const dy = Math.max(r.y - point.y, 0, point.y - (r.y + r.h))
+                      const dist = Math.hypot(dx, dy)
+                      if (dist <= 160 && (!best || dist < best.dist)) best = { nodeId: node.id, dist }
+                    }
+                    if (!best) return
+                    const srcNode = nodesById.get(best.nodeId)
+                    if (!srcNode) return
+                    const r = rectOfNode(srcNode)
+                    const cx = r.x + r.w / 2
+                    const cy = r.y + r.h / 2
+                    const side = Math.abs(point.x - cx) >= Math.abs(point.y - cy) ? (point.x >= cx ? 'right' : 'left') : (point.y >= cy ? 'bottom' : 'top')
+                    setConnecting({ nodeId: best.nodeId, port: 'out', side })
+                    setPointerPos(point)
+                  },
+
                   onPointerMove: (event) => {
                     if (!connecting) return
                     const rect = surfaceInnerRef.current?.getBoundingClientRect()
