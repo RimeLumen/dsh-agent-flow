@@ -5,7 +5,7 @@
 // 函数体自 index.js 原样搬运（除 register 参数化与外壳剥离），零语义改动。
 
 export function setupFlowTools(deps, register) {
-  const { store, registry, plans, effectiveFor, configDefaults, log, toolRegistration } = deps
+  const { store, registry, plans, effectiveFor, configDefaults, log, toolRegistration, confirmMode = 'auto' } = deps
     // 统一回收：此前 disposeProgress/disposeCompose 声明后从未被任何 disposer 调用，
     // 插件重载时两个工具悬挂（旧 store 闭包滞留 + 重复注册）。
     const disposers = []
@@ -92,7 +92,7 @@ export function setupFlowTools(deps, register) {
       const disposePlan = register({
         name: 'flow_plan',
         description:
-          'Publish this turn\'s plan as a node graph on the Agent Flow canvas and wait for the user to confirm or adjust it. Call this BEFORE doing the work of a turn. Returns a status: confirmed/adjusted (proceed with the returned steps), skipped (the user does not want to wait), or timeout (proceed and say it was not confirmed).',
+          'Publish this turn\'s plan as a node graph on the Agent Flow canvas. Call this BEFORE doing the work of a turn. Default auto-confirm mode returns status=confirmed immediately (the user can still adjust the canvas afterwards; adjustments flow into the next turn). Manual mode waits for the user: confirmed/adjusted (proceed with returned steps), skipped (do not wait), or timeout (proceed and say it was not confirmed).',
         parameters: {
           type: 'object',
           properties: {
@@ -191,6 +191,26 @@ export function setupFlowTools(deps, register) {
           // R4.5 就绪门：Store 构造即置空 state，load 完成前的早期调用会假阴性「还没有画布」
           await store.ready()
           const published = await plans.publish(sessionId, args)
+          // R6 确认模式（用户指令）：默认 auto——发布即确认不阻塞（用户忙时不空等待）；
+          // 画布保留，用户可随时调整，调整进入下一轮。manual 模式保持阻塞等待。
+          if (confirmMode !== 'manual') {
+            await plans.confirm(sessionId)
+            const autoLines = [
+              '计划已自动确认（自动确认模式，未阻塞等待）。画布上的流程可随时手动调整，调整会进入下一轮流程。',
+              `画布上的流程：${published.workflow.name}（${published.workflow.nodes.length} 个节点）`,
+            ]
+            for (const step of published.plan.steps) {
+              autoLines.push(`- [${step.id}] ${step.title}${Array.isArray(step.children) && step.children.length > 0 ? `（含 ${step.children.length} 个子步骤）` : ''}`)
+            }
+            const firstAuto = Array.isArray(published.plan.steps) ? published.plan.steps[0] : null
+            if (firstAuto) autoLines.push(`首个执行：[${firstAuto.id}] ${firstAuto.title}；每步开始/完成/失败用 flow_progress 上报（优先 nodeId，连续变化可用 items 批量）。`)
+            const autoWarnings = Array.isArray(published.plan.warnings) ? published.plan.warnings : []
+            if (autoWarnings.length > 0) {
+              autoLines.push('引用警告（这些 reliesOn 没找到对应节点，依赖边已跳过）：')
+              for (const warning of autoWarnings.slice(0, 8)) autoLines.push(`- ${warning.message}`)
+            }
+            return { status: 'confirmed', text: autoLines.join('\n'), workflowId: published.workflow.id, warnings: autoWarnings }
+          }
           const timeoutMs = Number(store.state.prefs?.planTimeoutMs) > 0
             ? Number(store.state.prefs.planTimeoutMs)
             : configDefaults.planTimeoutMs
