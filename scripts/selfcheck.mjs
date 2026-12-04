@@ -570,6 +570,19 @@ function check(section, label, ok, extra) {
   check(section, '单击/拖拽按位移区分', canvasLines.some((l) => l.includes('Math.hypot(event.clientX - edgeDrag.sx')))
 }
 
+// ── 17. 轮询与日志治理（G1/G2 去重断言，用户指令）──
+{
+  const section = 'log-gov'
+  const idx = readFileSync(join(hostDir, 'index.js'), 'utf8')
+  check(section, 'G1 auto-draft 内容级去重（topologyHash）', idx.includes('topologyHash(workflow)') && idx.includes('topologyHash(stale) === draftHash'))
+  check(section, 'G2 日志降噪哈希表', idx.includes('const draftHashes = new Map()') && idx.includes("draftHashes.get(sessionId) !== draftHash"))
+  check(section, 'draftHashes 会话清理（防泄漏）', idx.includes('draftHashes.delete(sessionId)'))
+  // G1 行为验证：相同拓扑的第二个画布必须被判为相同
+  const hashA = experience.topologyHash({ nodes: [{ id: 'x1', kind: 'agent.task', title: 'A' }, { id: 'x2', kind: 'tool.call', title: 'B' }], edges: [{ from: 'x1', to: 'x2' }] })
+  const hashB = experience.topologyHash({ nodes: [{ id: 'y1', kind: 'agent.task', title: 'A' }, { id: 'y2', kind: 'tool.call', title: 'B' }], edges: [{ from: 'y1', to: 'y2' }] })
+  check(section, 'topologyHash 按标题与 ID 无关（重放同一内容 = 同哈希）', hashA !== '' && hashA === hashB)
+}
+
 // ── 汇总 ──
 const bySection = new Map()
 for (const r of results) {
