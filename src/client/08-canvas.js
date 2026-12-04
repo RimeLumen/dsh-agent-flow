@@ -14,7 +14,6 @@
     function CanvasTab(props) {
       const { ctx, sessionId } = props
       guardRender('CanvasTab')
-      const t = dictFor(ctx)
       const [flows, setFlows] = useState([])
       const [current, setCurrent] = useState(null)
       const [dirty, setDirty] = useState(false)
@@ -800,6 +799,32 @@
         } catch (error) {
           setError(`${name} 渲染失败已降级：${error instanceof Error ? error.message : String(error)}`.slice(0, 120))
           return null
+        }
+      }
+
+      // R6-TEMP-DIAG：#301 根因定位（临时）。只采样本行之前已声明的 state——
+      // 前两版分别踩过 current/diff 的 TDZ（诊断码引用后期声明变量）。
+      if (typeof window !== 'undefined') {
+        const g = window.__dafDiag ?? (window.__dafDiag = { n: 0, prev: null })
+        g.n += 1
+        if (g.n <= 40) {
+          const snap = {
+            sessionId, currentId: current?.id, updatedAt: current?.updatedAt, turn: current?.turn, dirty,
+            selectedId, issuesN: (issues ?? []).length, error, notice, busy, zoom, compact, runId, paused,
+            connecting, pointerPos, flowMenu, showArchived, flowDock, moreOpen, searchQuery, searchIndex,
+            motionOff, outlineOpen, collapsedN: (collapsedPhases ?? []).size, tourIndex, selectedEdgeId,
+            edgeMenu, edgeDrag, mermaidOpen, composeOpen, composeLen: (composeText ?? '').length,
+            composeWarnN: (composeWarnings ?? []).length, highContrast, sessionBusy, showDevPanels,
+            confirmModeUi, themeOverride, boxN: selectionBox ? 1 : 0, multiN: (multiSelectIds ?? []).size,
+            flowsN: (flows ?? []).length, planStatus: plan?.status, planTurn: plan?.turn,
+          }
+          if (g.prev) {
+            const changed = Object.keys(snap).filter((k2) => String(snap[k2]) !== String(g.prev[k2]))
+            if (changed.length > 0) console.log(`[daf-diag] 渲染#${g.n} 变更: ${changed.join(', ')}`)
+          } else {
+            console.log('[daf-diag] 渲染#1（首次）')
+          }
+          g.prev = snap
         }
       }
 
