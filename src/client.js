@@ -2612,6 +2612,12 @@ window.__ModuleLoader__.load({
     function InjectorBar(props) {
       const { ctx, sessionId, workspaceId } = props
       const t = dictFor(ctx)
+      // R6 防 #301 死循环（真机刷新即崩）：ctx/workspaceId 是 props 传入的对象引用，
+      // 宿主每次渲染可能给新引用。若直接进 useCallback 依赖，reload 身份随渲染变化 →
+      // 挂载 effect 每渲染重跑 → fetch→setState→重渲染→…… 无限循环（React #301）。
+      // 改为 ref 持有：会话相关值变化时才真正重新加载。
+      const envRef = useRef({ ctx, workspaceId })
+      envRef.current = { ctx, workspaceId }
       const [open, setOpen] = useState(false)
       const [catalog, setCatalog] = useState(null)
       const [profiles, setProfiles] = useState([])
@@ -2663,10 +2669,14 @@ window.__ModuleLoader__.load({
       const reload = useCallback(async () => {
         setError(null)
         try {
+          // R6：ctx/workspaceId 经 envRef 读取（不进依赖）——props 对象引用每次渲染都新，
+          // 进依赖会让 useCallback 身份随渲染变化 → 挂载 effect 每渲染重跑 →
+          // fetch→setState→重渲染 死循环（React #301，真机刷新即崩）。
+          const { ctx: ctxNow, workspaceId: wsNow } = envRef.current
           const [snapshot, list, eff] = await Promise.all([
-            api.catalog(sessionId ?? '', sessionCwd(ctx, sessionId, props) ?? ''),
+            api.catalog(sessionId ?? '', sessionCwd(ctxNow, sessionId, props) ?? ''),
             api.selection(),
-            api.effective(sessionId ?? '', workspaceId ?? ''),
+            api.effective(sessionId ?? '', wsNow ?? ''),
           ])
           setCatalog(snapshot)
           setProfiles(list.profiles ?? [])
@@ -2685,7 +2695,7 @@ window.__ModuleLoader__.load({
         } catch (problem) {
           setError(problem.message)
         }
-      }, [sessionId, workspaceId, ctx])
+      }, [sessionId])
 
       useEffect(() => {
         void reload()
