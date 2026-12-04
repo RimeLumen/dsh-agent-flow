@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } = React
+    const { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore, memo } = React
 
     const API = '/api/agent-flow'
 

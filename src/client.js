@@ -4,7 +4,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } = React
+    const { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore, memo } = React
 
     const API = '/api/agent-flow'
 
@@ -3320,6 +3320,8 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // P3 截断可见化：超出 60 条的部分不可见——提示条让「全选范围 = 可见范围」不产生歧义
+      const hiddenCount = Math.max(0, flows.length - 60)
       const rows = flows.slice(0, 60).map((flow) => {
         const menu = purgePendingId === flow.id
           ? hh('div', { className: 'daf-purge-warn', role: 'alert' },
@@ -3400,7 +3402,11 @@ window.__ModuleLoader__.load({
           : null,
         flows.length === 0
           ? hh('div', { className: 'daf-muted', style: { padding: '6px 8px' } }, t.canvasEmpty)
-          : hh('div', { className: 'daf-flow-manager-list', style: { overflow: 'auto', minHeight: 0 } }, rows))
+          : hh('div', { className: 'daf-flow-manager-list', style: { overflow: 'auto', minHeight: 0 } },
+            hiddenCount > 0
+              ? [hh('div', { className: 'daf-muted', style: { padding: '4px 8px', fontSize: 11 } },
+                `${t.listTruncated}（${hiddenCount}）`), ...rows]
+              : rows))
     }
 
     /**
@@ -4118,14 +4124,38 @@ window.__ModuleLoader__.load({
           if (inEditable(event.target)) return
           // Delete/Backspace 删除选中的边（此前唯一删除入口是右键菜单）；输入框内不拦截
           const keyTag = event.target?.tagName
-          if ((event.key === 'Delete' || event.key === 'Backspace') && selectedEdgeId && keyTag !== 'INPUT' && keyTag !== 'TEXTAREA') {
-            event.preventDefault()
-            mutate((wf) => {
-              wf.edges = wf.edges.filter((item) => item.id !== selectedEdgeId)
-              return wf
-            })
-            setSelectedEdgeId(null)
-            return
+          if ((event.key === 'Delete' || event.key === 'Backspace') && keyTag !== 'INPUT' && keyTag !== 'TEXTAREA') {
+            // U3（用户指令）：Delete 删除选中对象——边优先，其次节点（级联清理出边/入边，
+            // 子节点提升为顶层并保留）。经 mutate 自动入回撤栈。
+            if (selectedEdgeId) {
+              event.preventDefault()
+              mutate((wf) => {
+                wf.edges = wf.edges.filter((item) => item.id !== selectedEdgeId)
+                return wf
+              })
+              setSelectedEdgeId(null)
+              return
+            }
+            if (selectedId) {
+              const node = (current?.nodes ?? []).find((item) => item.id === selectedId)
+              if (node) {
+                event.preventDefault()
+                mutate((wf) => {
+                  const childIds = new Set(wf.nodes.filter((item) => item.parentId === selectedId || item.phaseId === selectedId).map((item) => item.id))
+                  // 子节点提升：解除归属，位置原样（避免内容丢失）
+                  wf.nodes = wf.nodes
+                    .filter((item) => item.id !== selectedId)
+                    .map((item) => (childIds.has(item.id)
+                      ? { ...item, parentId: undefined, phaseId: undefined }
+                      : item))
+                  wf.edges = wf.edges.filter((edge) => edge.from !== selectedId && edge.to !== selectedId)
+                  if (wf.entry === selectedId) wf.entry = wf.nodes[0]?.id ?? ''
+                  return wf
+                })
+                setSelectedId(null)
+                return
+              }
+            }
           }
           if (!(event.ctrlKey || event.metaKey)) return
           if (event.key === '0') {
