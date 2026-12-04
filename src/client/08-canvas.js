@@ -157,6 +157,10 @@
       const [showDevPanels, setShowDevPanels] = useState(false)
       // R6 确认模式（用户指令）：画布滑条状态（auto 默认——发布即确认；manual 阻塞等待）
       const [confirmModeUi, setConfirmModeUi] = useState('auto')
+      // U2 框选多选（用户指令）：Alt+左键空白拖动 → 矩形相交节点进入多选集；
+      // 多选集内节点可整体拖拽（复用容器拖拽的 childIds 通道），Esc/点单节点退出。
+      const [selectionBox, setSelectionBox] = useState(null)
+      const [multiSelectIds, setMultiSelectIds] = useState(() => new Set())
       const plan = usePlan(sessionId)
       const surfaceRef = useRef(null)
       const surfaceInnerRef = useRef(null)
@@ -2005,10 +2009,21 @@
             if (event.target.closest('.daf-anchor') || event.target.closest('.daf-port') || event.target.closest('button')) return
             const dragNode = current.nodes.find((item) => item.id === node.id) ?? node
             const isDragContainer = dragNode.kind === 'group.steps' || dragNode.kind === 'phase'
+            // U2 多选拖拽（用户指令）：拖动多选集内的节点时，整个多选集一起位移（复用
+            // 容器拖拽的 childIds/childStart 通道）；多选成员中已 pinned 的保持不动。
+            const isMultiSelected = multiSelectIds.has(node.id) && multiSelectIds.size > 1
+            const dragMemberIds = isMultiSelected
+              ? new Set([...multiSelectIds].filter((id) => id !== node.id && multiSelectIds.has(id)))
+              : new Set()
             // 容器拖动预算：pointerdown 时算好未钉住子节点集合与起始位（move 期零扫描）
             const dragChildIds = isDragContainer
               ? new Set(current.nodes.filter((item) => (item.parentId === node.id || item.phaseId === node.id) && item.pos?.pinned !== true).map((item) => item.id))
-              : new Set()
+              : isMultiSelected
+                ? new Set([...dragMemberIds].filter((id) => {
+                  const m = current.nodes.find((item) => item.id === id)
+                  return m && m.pos?.pinned !== true
+                }))
+                : new Set()
             const dragChildStart = new Map()
             for (const childId of dragChildIds) {
               const childNode = current.nodes.find((item) => item.id === childId)

@@ -38,6 +38,16 @@
                   onPointerDown: (event) => {
                     // U1 自由起线（用户指令）：空白处左键按下即从「拖动方向上最近的节点」起线——
                     // 不再必须精确命中节点上的锚点按钮（画布基本可用性）。节点/边/按钮不冒泡至此。
+                    // U2 框选（用户指令）：Alt+左键空白拖动 = 框选多选（与自由起线/平移互斥）
+                    if (event.altKey && !connecting) {
+                      event.preventDefault()
+                      const rect0 = surfaceInnerRef.current?.getBoundingClientRect()
+                      if (!rect0) return
+                      const p0 = { x: (event.clientX - rect0.left) / zoom, y: (event.clientY - rect0.top) / zoom }
+                      setSelectionBox({ x: p0.x, y: p0.y, w: 0, h: 0 })
+                      return
+                    }
+
                     if (event.button !== 0 || spaceHeldRef.current || connecting) return
                     if (event.target.closest('.daf-node') || event.target.closest('.daf-edge-handle') || event.target.closest('button')) return
                     const rect = surfaceInnerRef.current?.getBoundingClientRect()
@@ -63,12 +73,34 @@
                   },
 
                   onPointerMove: (event) => {
+                    // U2 框选拖动：实时更新世界坐标矩形
+                    if (selectionBox) {
+                      const r2 = surfaceInnerRef.current?.getBoundingClientRect()
+                      if (r2) {
+                        const px = (event.clientX - r2.left) / zoom
+                        const py = (event.clientY - r2.top) / zoom
+                        setSelectionBox({ x: Math.min(selectionBox.x, px), y: Math.min(selectionBox.y, py), w: Math.abs(px - selectionBox.x), h: Math.abs(py - selectionBox.y) })
+                      }
+                      return
+                    }
                     if (!connecting) return
                     const rect = surfaceInnerRef.current?.getBoundingClientRect()
                     if (!rect) return
                     setPointerPos({ x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom })
                   },
                   onPointerUp: () => {
+                    // U2 框选结算：矩形相交节点进入多选集
+                    if (selectionBox) {
+                      const picked = new Set()
+                      for (const node of current?.nodes ?? []) {
+                        const r = rectOfNode(node)
+                        if (r.x + r.w >= selectionBox.x && r.x <= selectionBox.x + selectionBox.w
+                          && r.y + r.h >= selectionBox.y && r.y <= selectionBox.y + selectionBox.h) picked.add(node.id)
+                      }
+                      setMultiSelectIds(picked)
+                      setSelectionBox(null)
+                      return
+                    }
                     if (!connecting) return
                     if (Date.now() - lastConnectRef.current < 80) {
                       setConnecting(null)
