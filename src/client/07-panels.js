@@ -826,6 +826,8 @@
         }
       }
 
+      // P3 截断可见化：超出 60 条的部分不可见——提示条让「全选范围 = 可见范围」不产生歧义
+      const hiddenCount = Math.max(0, flows.length - 60)
       const rows = flows.slice(0, 60).map((flow) => {
         const menu = purgePendingId === flow.id
           ? hh('div', { className: 'daf-purge-warn', role: 'alert' },
@@ -906,7 +908,11 @@
           : null,
         flows.length === 0
           ? hh('div', { className: 'daf-muted', style: { padding: '6px 8px' } }, t.canvasEmpty)
-          : hh('div', { className: 'daf-flow-manager-list', style: { overflow: 'auto', minHeight: 0 } }, rows))
+          : hh('div', { className: 'daf-flow-manager-list', style: { overflow: 'auto', minHeight: 0 } },
+            hiddenCount > 0
+              ? [hh('div', { className: 'daf-muted', style: { padding: '4px 8px', fontSize: 11 } },
+                `${t.listTruncated}（${hiddenCount}）`), ...rows]
+              : rows))
     }
 
     /**

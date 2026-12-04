@@ -516,14 +516,38 @@
           if (inEditable(event.target)) return
           // Delete/Backspace 删除选中的边（此前唯一删除入口是右键菜单）；输入框内不拦截
           const keyTag = event.target?.tagName
-          if ((event.key === 'Delete' || event.key === 'Backspace') && selectedEdgeId && keyTag !== 'INPUT' && keyTag !== 'TEXTAREA') {
-            event.preventDefault()
-            mutate((wf) => {
-              wf.edges = wf.edges.filter((item) => item.id !== selectedEdgeId)
-              return wf
-            })
-            setSelectedEdgeId(null)
-            return
+          if ((event.key === 'Delete' || event.key === 'Backspace') && keyTag !== 'INPUT' && keyTag !== 'TEXTAREA') {
+            // U3（用户指令）：Delete 删除选中对象——边优先，其次节点（级联清理出边/入边，
+            // 子节点提升为顶层并保留）。经 mutate 自动入回撤栈。
+            if (selectedEdgeId) {
+              event.preventDefault()
+              mutate((wf) => {
+                wf.edges = wf.edges.filter((item) => item.id !== selectedEdgeId)
+                return wf
+              })
+              setSelectedEdgeId(null)
+              return
+            }
+            if (selectedId) {
+              const node = (current?.nodes ?? []).find((item) => item.id === selectedId)
+              if (node) {
+                event.preventDefault()
+                mutate((wf) => {
+                  const childIds = new Set(wf.nodes.filter((item) => item.parentId === selectedId || item.phaseId === selectedId).map((item) => item.id))
+                  // 子节点提升：解除归属，位置原样（避免内容丢失）
+                  wf.nodes = wf.nodes
+                    .filter((item) => item.id !== selectedId)
+                    .map((item) => (childIds.has(item.id)
+                      ? { ...item, parentId: undefined, phaseId: undefined }
+                      : item))
+                  wf.edges = wf.edges.filter((edge) => edge.from !== selectedId && edge.to !== selectedId)
+                  if (wf.entry === selectedId) wf.entry = wf.nodes[0]?.id ?? ''
+                  return wf
+                })
+                setSelectedId(null)
+                return
+              }
+            }
           }
           if (!(event.ctrlKey || event.metaKey)) return
           if (event.key === '0') {
