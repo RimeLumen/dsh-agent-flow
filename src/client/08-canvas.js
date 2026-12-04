@@ -13,6 +13,7 @@
 
     function CanvasTab(props) {
       const { ctx, sessionId } = props
+      guardRender('CanvasTab')
       const t = dictFor(ctx)
       const [flows, setFlows] = useState([])
       const [current, setCurrent] = useState(null)

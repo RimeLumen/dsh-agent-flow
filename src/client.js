@@ -6,6 +6,23 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore, memo } = React
 
+    // R6 渲染守卫（#301 定位用）：组件 1 秒内渲染 >25 次即抛带组件名的描述性错误——
+    // React #301「Too many re-renders」本身不指明组件，守卫把根因钉到具体组件。
+    // 定位完成后移除。
+    const renderGuard = { marks: new Map() }
+    function guardRender(name) {
+      const now = Date.now()
+      let rec = renderGuard.marks.get(name)
+      if (!rec || now - rec.windowStart > 1000) {
+        rec = { windowStart: now, count: 0 }
+        renderGuard.marks.set(name, rec)
+      }
+      rec.count += 1
+      if (rec.count > 25) {
+        throw new Error(`RenderGuard#301: ${name} 在 1 秒内渲染 ${rec.count} 次——该组件存在 setState 死循环，请检查它的 effect 依赖与 props 引用身份`)
+      }
+    }
+
     const API = '/api/agent-flow'
 
     const TAB_KIND = 'agent-flow'
@@ -2272,6 +2289,7 @@ window.__ModuleLoader__.load({
 
     function FloatingCanvas(props) {
       const { ctx } = props
+      guardRender('FloatingCanvas')
       const ui = useStoreValue(uiState)
       const [pos, setPos] = useState({ x: 0, y: 0 })
       const dragRef = useRef(null)
@@ -2611,6 +2629,7 @@ window.__ModuleLoader__.load({
 
     function InjectorBar(props) {
       const { ctx, sessionId, workspaceId } = props
+      guardRender('InjectorBar')
       const t = dictFor(ctx)
       // R6 防 #301 死循环（真机刷新即崩）：ctx/workspaceId 是 props 传入的对象引用，
       // 宿主每次渲染可能给新引用。若直接进 useCallback 依赖，reload 身份随渲染变化 →
@@ -3679,6 +3698,7 @@ window.__ModuleLoader__.load({
 
     function CanvasTab(props) {
       const { ctx, sessionId } = props
+      guardRender('CanvasTab')
       const t = dictFor(ctx)
       const [flows, setFlows] = useState([])
       const [current, setCurrent] = useState(null)
