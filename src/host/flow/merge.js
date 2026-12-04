@@ -10,6 +10,10 @@ const BAND_GAP = 200 // 条带间距（垂直方向，容纳衔接边与背景�
 const BAND_X = 80
 
 export function mergeWorkflows(sources, context = {}) {
+  // U5 并行合并（用户指令）：mode='parallel' 时不加跨带衔接边——各泳道独立运行，
+  // 由调用方（流程引擎）自行编排泳道间逻辑关系；串行（默认）保持首尾衔接。
+  const mergeMode = context.mode === 'parallel' ? 'parallel' : 'serial'
+
   const list = (Array.isArray(sources) ? sources : []).filter((item) => item && typeof item === 'object' && Array.isArray(item.nodes))
   if (list.length < 2) {
     return { workflow: null, error: 'merge 需要至少两个流程' }
@@ -75,7 +79,7 @@ export function mergeWorkflows(sources, context = {}) {
     lanes.push({ id: `src${order}`, label, nodeIds: laneNodeIds })
     // 串行衔接：上一条带出口 → 本条带入口（源画布 entry 的克隆）
     const entryId = idMap.get(source.entry) ?? laneNodeIds[0]
-    if (previousExit && entryId) addEdge(previousExit, entryId)
+    if (mergeMode === 'serial' && previousExit && entryId) addEdge(previousExit, entryId)
     // 出口启发式：源画布中「没有出边」的克隆节点（末端/汇点）取最右者；退化取最后一个
     const froms = new Set((source.edges ?? []).map((e) => e.from))
     const exitCandidates = laneNodeIds.filter((clonedId) => {
@@ -96,7 +100,7 @@ export function mergeWorkflows(sources, context = {}) {
     id: context.workflowId,
     sessionId: context.sessionId,
     name: typeof context.name === 'string' && context.name.trim() !== '' ? context.name.trim().slice(0, 80) : `合并流程 ${new Date().toLocaleString('zh-CN')}`,
-    description: `由 ${lanes.length} 个会话泳道合并：${lanes.map((l) => l.label).join(' → ')}`.slice(0, 1000),
+    description: `由 ${lanes.length} 个会话泳道${mergeMode === 'parallel' ? '并行' : '串行'}合并：${lanes.map((l) => l.label).join(mergeMode === 'parallel' ? ' | ' : ' → ')}`.slice(0, 1000),
     origin: 'merge',
     entry: nodes[0]?.id ?? '',
     nodes,
