@@ -221,7 +221,7 @@
         id: 'agent-flow-injector',
         order: 50,
         label: () => 'Agent Flow',
-      }, (slotProps) => h(SafeRender, null, h(InjectorBarSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
+      }, (slotProps) => h(SafeRender, null, h(InjectorBar, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
       disposers.push(disposeInjector)
 
       const disposeSettings = ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -269,7 +269,7 @@
             name: 'sidebar.right.pane.tab',
             key: TAB_ID,
             inject: (sessionId) => ({ sessionId }),
-          }, (slotProps) => h(SafeRender, null, h(CanvasTabSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
+          }, (slotProps) => h(SafeRender, null, h(CanvasTab, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
           local.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
             name: 'sidebar.right.pane.tab.title',
             key: TAB_ID,
@@ -339,9 +339,6 @@
         }
       }
     }
-
-    // R6 #301 隔离：父级 slot 高频重渲染时按 sessionId 跳过（同 InjectorBarSlot）
-    const CanvasTabSlot = memo(CanvasTab, (prev, next) => prev.sessionId === next.sessionId)
 
     return { inject: ['slots'], apply }
   },

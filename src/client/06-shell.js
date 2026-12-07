@@ -27,7 +27,6 @@
 
     function FloatingCanvas(props) {
       const { ctx } = props
-      guardRender('FloatingCanvas')
       const ui = useStoreValue(uiState)
       const [pos, setPos] = useState({ x: 0, y: 0 })
       const dragRef = useRef(null)

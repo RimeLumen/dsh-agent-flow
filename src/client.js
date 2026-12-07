@@ -6,23 +6,6 @@ window.__ModuleLoader__.load({
     const h = React.createElement
     const { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore, memo } = React
 
-    // R6 渲染守卫（#301 定位用）：组件 1 秒内渲染 >25 次即抛带组件名的描述性错误——
-    // React #301「Too many re-renders」本身不指明组件，守卫把根因钉到具体组件。
-    // 定位完成后移除。
-    const renderGuard = { marks: new Map() }
-    function guardRender(name) {
-      const now = Date.now()
-      let rec = renderGuard.marks.get(name)
-      if (!rec || now - rec.windowStart > 1000) {
-        rec = { windowStart: now, count: 0 }
-        renderGuard.marks.set(name, rec)
-      }
-      rec.count += 1
-      if (rec.count > 25) {
-        throw new Error(`RenderGuard#301: ${name} 在 1 秒内渲染 ${rec.count} 次——该组件存在 setState 死循环，请检查它的 effect 依赖与 props 引用身份`)
-      }
-    }
-
     const API = '/api/agent-flow'
 
     const TAB_KIND = 'agent-flow'
@@ -2289,7 +2272,6 @@ window.__ModuleLoader__.load({
 
     function FloatingCanvas(props) {
       const { ctx } = props
-      guardRender('FloatingCanvas')
       const ui = useStoreValue(uiState)
       const [pos, setPos] = useState({ x: 0, y: 0 })
       const dragRef = useRef(null)
@@ -2629,7 +2611,6 @@ window.__ModuleLoader__.load({
 
     function InjectorBar(props) {
       const { ctx, sessionId, workspaceId } = props
-      guardRender('InjectorBar')
       const t = dictFor(ctx)
       // R6 防 #301 死循环（真机刷新即崩）：ctx/workspaceId 是 props 传入的对象引用，
       // 宿主每次渲染可能给新引用。若直接进 useCallback 依赖，reload 身份随渲染变化 →
@@ -2860,28 +2841,6 @@ window.__ModuleLoader__.load({
       const selectedSkillCount = skillNames.size
       const selectedToolCount = toolAllowed.size
 
-      // R6-TEMP-DIAG：InjectorBar #301 变更源（临时，与 CanvasTab diag 同款）
-      if (typeof window !== 'undefined') {
-        const g = window.__dafDiagIB ?? (window.__dafDiagIB = { n: 0, prev: null })
-        g.n += 1
-        if (g.n <= 40) {
-          const snap = {
-            sessionId, open, catalogN: catalog ? 1 : 0, skillsN: (catalog?.skills ?? []).length,
-            toolsN: (catalog?.tools ?? []).length, profilesN: (profiles ?? []).length,
-            effMode: effective?.mode, draftKey: JSON.stringify(draft ?? null).slice(0, 40),
-            collapsedN: Object.keys(collapsedGroups ?? {}).length, query, sourceFilter,
-            error, busy, savedAt, reloadToken, flashKey, presetOpen, capsN: hostCaps ? Object.keys(hostCaps).length : 0,
-            planStatus: plan?.status, planTurn: plan?.turn, planSteps: (plan?.steps ?? []).length,
-          }
-          if (g.prev) {
-            const changed = Object.keys(snap).filter((k) => String(snap[k]) !== String(g.prev[k]))
-            if (changed.length > 0) console.log(`[daf-diag-IB] 渲染#${g.n} 变更: ${changed.join(', ')}`)
-          } else {
-            console.log('[daf-diag-IB] 渲染#1（首次）')
-          }
-          g.prev = snap
-        }
-      }
 
       return h('div', { className: 'daf-scope' },
         h(StyleTag, { css: BASE_CSS }),
@@ -3721,7 +3680,7 @@ window.__ModuleLoader__.load({
 
     function CanvasTab(props) {
       const { ctx, sessionId } = props
-      guardRender('CanvasTab')
+      const t = dictFor(ctx)
       const [flows, setFlows] = useState([])
       const [current, setCurrent] = useState(null)
       const [dirty, setDirty] = useState(false)
@@ -4510,31 +4469,6 @@ window.__ModuleLoader__.load({
         }
       }
 
-      // R6-TEMP-DIAG：#301 根因定位（临时）。只采样本行之前已声明的 state——
-      // 前两版分别踩过 current/diff 的 TDZ（诊断码引用后期声明变量）。
-      if (typeof window !== 'undefined') {
-        const g = window.__dafDiag ?? (window.__dafDiag = { n: 0, prev: null })
-        g.n += 1
-        if (g.n <= 40) {
-          const snap = {
-            sessionId, currentId: current?.id, updatedAt: current?.updatedAt, turn: current?.turn, dirty,
-            selectedId, issuesN: (issues ?? []).length, error, notice, busy, zoom, compact, runId, paused,
-            connecting, pointerPos, flowMenu, showArchived, flowDock, moreOpen, searchQuery, searchIndex,
-            motionOff, outlineOpen, collapsedN: (collapsedPhases ?? []).size, tourIndex, selectedEdgeId,
-            edgeMenu, edgeDrag, mermaidOpen, composeOpen, composeLen: (composeText ?? '').length,
-            composeWarnN: (composeWarnings ?? []).length, highContrast, sessionBusy, showDevPanels,
-            confirmModeUi, themeOverride, boxN: selectionBox ? 1 : 0, multiN: (multiSelectIds ?? []).size,
-            flowsN: (flows ?? []).length, planStatus: plan?.status, planTurn: plan?.turn,
-          }
-          if (g.prev) {
-            const changed = Object.keys(snap).filter((k2) => String(snap[k2]) !== String(g.prev[k2]))
-            if (changed.length > 0) console.log(`[daf-diag] 渲染#${g.n} 变更: ${changed.join(', ')}`)
-          } else {
-            console.log('[daf-diag] 渲染#1（首次）')
-          }
-          g.prev = snap
-        }
-      }
 
       const mutate = useCallback((mutator) => {
         setCurrent((prev) => {
@@ -6398,7 +6332,7 @@ window.__ModuleLoader__.load({
         id: 'agent-flow-injector',
         order: 50,
         label: () => 'Agent Flow',
-      }, (slotProps) => h(SafeRender, null, h(InjectorBarSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
+      }, (slotProps) => h(SafeRender, null, h(InjectorBar, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
       disposers.push(disposeInjector)
 
       const disposeSettings = ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -6446,7 +6380,7 @@ window.__ModuleLoader__.load({
             name: 'sidebar.right.pane.tab',
             key: TAB_ID,
             inject: (sessionId) => ({ sessionId }),
-          }, (slotProps) => h(SafeRender, null, h(CanvasTabSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
+          }, (slotProps) => h(SafeRender, null, h(CanvasTab, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
           local.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
             name: 'sidebar.right.pane.tab.title',
             key: TAB_ID,
@@ -6516,9 +6450,6 @@ window.__ModuleLoader__.load({
         }
       }
     }
-
-    // R6 #301 隔离：父级 slot 高频重渲染时按 sessionId 跳过（同 InjectorBarSlot）
-    const CanvasTabSlot = memo(CanvasTab, (prev, next) => prev.sessionId === next.sessionId)
 
     return { inject: ['slots'], apply }
   },
