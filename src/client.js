@@ -5056,7 +5056,10 @@ window.__ModuleLoader__.load({
 
       const nodeStatusMap = current?.nodeStatus ?? {}
       // 主干：两端都在主干上的边是脊椎，视觉加粗；其余为支线。
-      const mainPathSet = new Set(Array.isArray(current?.mainPath) ? current.mainPath : [])
+      const mainPathSet = useMemo(
+        () => new Set(Array.isArray(current?.mainPath) ? current.mainPath : []),
+        [current?.mainPath],
+      )
       const statusOf = (id) => nodeStatusMap[id]
         ?? run.nodes?.[id]?.status
         ?? (run.status === 'idle' ? 'idle' : 'pending')
@@ -5198,10 +5201,17 @@ window.__ModuleLoader__.load({
         .map((item) => `${item.id}:${item.updatedAt ?? ''}:${item.nodes ?? 0}:${item.archivedAt ?? ''}:${item.turn ?? 0}`)
         .join('|')
 
-      const allRects = (current?.nodes ?? []).map((node) => ({ id: node.id, rect: rectOfNode(node) }))
-      // 空间网格每次渲染建一次（O(N)），代替原来逐边 O(E×N) 的障碍数组构建。
-      const obstacleGrid = createSpatialGrid(160)
-      for (const item of allRects) obstacleGrid.insert(item.rect, item)
+      // H2 性能修复：allRects/obstacleGrid 提为 useMemo——此前每次渲染重建
+      // （拖拽/轮询 adopt 每帧 O(N) 重建网格，30+ 节点卡顿的直接来源）
+      const allRects = useMemo(
+        () => (current?.nodes ?? []).map((node) => ({ id: node.id, rect: rectOfNode(node) })),
+        [current],
+      )
+      const obstacleGrid = useMemo(() => {
+        const grid = createSpatialGrid(160)
+        for (const item of allRects) grid.insert(item.rect, item)
+        return grid
+      }, [allRects])
       // 路由结果缓存（key=edge.id，current 换代即弃）：节点多时每渲染重跑几百次
       // Dijkstra 是连线高频卡顿/闪烁的直接来源；命中直接复用 d，节点挪动后
       // mutate 产生新 current，缓存自然失效重算。
@@ -5332,11 +5342,15 @@ window.__ModuleLoader__.load({
       // R2.3 失效粒度：缓存 key 从「current 引用」改为「边的结构签名」——
       // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。
       // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
+      // R2.3 失效粒度：缓存 key 从「current 引用」改为「边的结构签名」——
+      // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。
+      // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
+      // H2 性能修复：移除 current?.nodes.length 项——增删节点会让未变几何的边缓存全失效（伪失效）。
       const routeKey = (edge, fromRect, toRect, oA, oB) => [
         edge.id, edge.fromSide ?? 'right', edge.toSide ?? 'left',
         Math.round(fromRect.x), Math.round(fromRect.y), Math.round(fromRect.w), Math.round(fromRect.h),
         Math.round(toRect.x), Math.round(toRect.y), Math.round(toRect.w), Math.round(toRect.h),
-        oA, oB, current?.nodes.length ?? 0,
+        oA, oB,
       ].join('|')
       const routeCache = routeCacheRef.current
       const edgeDCached = (fromRect, toRect, edge, oA, oB) => {
@@ -5720,13 +5734,17 @@ window.__ModuleLoader__.load({
         return st === 'running' ? 2 : (st === 'succeeded' || st === 'failed' || st === 'dead') ? 0 : 1
       }
       const laneRank = new Map((current?.lanes ?? []).flatMap((lane, laneIndex) => (lane.nodeIds ?? []).map((id) => [id, laneIndex])))
-      const orderedNodes = [...(current?.nodes ?? [])].sort((x, y) => {
-        const rank = statusRank(x.id) - statusRank(y.id)
-        if (rank !== 0) return rank
-        const lane = (laneRank.get(x.id) ?? 0) - (laneRank.get(y.id) ?? 0)
-        if (lane !== 0) return lane
-        return (Number(x.pos?.y) || 0) - (Number(y.pos?.y) || 0)
-      })
+      // H2 性能修复：orderedNodes 全量排序 memo 化——此前每次渲染 O(N log N)
+      const orderedNodes = useMemo(
+        () => [...(current?.nodes ?? [])].sort((x, y) => {
+          const rank = statusRank(x.id) - statusRank(y.id)
+          if (rank !== 0) return rank
+          const lane = (laneRank.get(x.id) ?? 0) - (laneRank.get(y.id) ?? 0)
+          if (lane !== 0) return lane
+          return (Number(x.pos?.y) || 0) - (Number(y.pos?.y) || 0)
+        }),
+        [current, run, laneRank]
+      )
       const nodesView = orderedNodes.filter((node) => inViewNode(node)).map((node) => {
         const status = statusOf(node.id)
         const nodeRun = run.nodes?.[node.id]
