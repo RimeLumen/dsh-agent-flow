@@ -4359,6 +4359,9 @@ window.__ModuleLoader__.load({
         }
       }
 
+      // R6 #301 断环（真机 LOOP#301 定位：changed: updatedAt）：轮询 deps 不含 updatedAt——
+      // adopt 回来的 updatedAt 每次不同会使 effect 热情重启并立即再 tick（17ms 一次 → 59 渲染/秒）。
+      // updatedAt 比较留在 tick 内部（target 分支），只影响采纳判断、不触发重启。
       useEffect(() => {
         let closed = false
         const tick = async () => {
@@ -4399,7 +4402,7 @@ window.__ModuleLoader__.load({
           closed = true
           if (timer) clearTimeout(timer)
         }
-      }, [current?.id, current?.updatedAt, dirty, run.status, sessionId])
+      }, [current?.id, dirty, run.status, sessionId])
 
       const lastPlanWorkflowRef = useRef(null)
       useEffect(() => {

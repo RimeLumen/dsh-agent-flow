@@ -583,6 +583,17 @@ function check(section, label, ok, extra) {
   check(section, 'topologyHash 按标题与 ID 无关（重放同一内容 = 同哈希）', hashA !== '' && hashA === hashB)
 }
 
+// ── 18. #301 断环防回归（用户指令：LOOP#301 定位后的修复守护）──
+{
+  const section = 'loop-guard'
+  const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
+  check(section, '轮询 deps 不含 updatedAt（断热情重启）', !/\}, \[current\?\.id, current\?\.updatedAt, dirty, run\.status, sessionId\]\)/.test(canvas))
+  check(section, '轮询 deps 为 [current?.id, dirty, run.status, sessionId]', canvas.includes('}, [current?.id, dirty, run.status, sessionId])'))
+  // effect deps 白名单扫描：任何 effect deps 不得含「对象 identity 型」的 updatedAt
+  const badDeps = canvas.split(String.fromCharCode(10)).filter((l) => /\}, \[/.test(l) && l.includes('updatedAt'))
+  check(section, '无 effect deps 引用 updatedAt', badDeps.length === 0, badDeps.length + ' 处')
+}
+
 // ── 汇总 ──
 const bySection = new Map()
 for (const r of results) {
