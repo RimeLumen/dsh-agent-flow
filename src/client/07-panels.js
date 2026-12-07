@@ -288,14 +288,26 @@
         return [...set].filter(Boolean).sort((a, b) => (a === 'other' ? 1 : b === 'other' ? -1 : a.localeCompare(b)))
       }, [skills, tools])
       const filterLabelOf = (key) => groupLabelOf(skills.some((s) => groupKeyOf(s) === key) ? 'skill' : 'tool', key, langOf(ctx))
-      const matchText = (item) => {
-        if (sourceFilter && groupKeyOf(item) !== sourceFilter) return false
-        if (!query.trim()) return true
-        const needle = query.trim().toLowerCase()
-        return item.name.toLowerCase().includes(needle) || String(item.description ?? '').toLowerCase().includes(needle)
-      }
-      const visibleSkills = useMemo(() => skills.filter(matchText), [skills, query, sourceFilter, matchText])
-      const visibleTools = useMemo(() => tools.filter(matchText), [tools, query, sourceFilter, matchText])
+      // M5 修复：matchText 移入 useMemo 内部——原渲染期新建函数进 deps，
+      // 使 visibleSkills/visibleTools 的 useMemo 每次渲染都重算（等于没 memo）
+      const visibleSkills = useMemo(() => {
+        const matchText = (item) => {
+          if (sourceFilter && groupKeyOf(item) !== sourceFilter) return false
+          if (!query.trim()) return true
+          const needle = query.trim().toLowerCase()
+          return item.name.toLowerCase().includes(needle) || String(item.description ?? '').toLowerCase().includes(needle)
+        }
+        return skills.filter(matchText)
+      }, [skills, query, sourceFilter])
+      const visibleTools = useMemo(() => {
+        const matchText = (item) => {
+          if (sourceFilter && groupKeyOf(item) !== sourceFilter) return false
+          if (!query.trim()) return true
+          const needle = query.trim().toLowerCase()
+          return item.name.toLowerCase().includes(needle) || String(item.description ?? '').toLowerCase().includes(needle)
+        }
+        return tools.filter(matchText)
+      }, [tools, query, sourceFilter])
       const selectedSkillCount = skillNames.size
       const selectedToolCount = toolAllowed.size
 
