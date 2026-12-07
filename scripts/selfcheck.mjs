@@ -602,6 +602,8 @@ function check(section, label, ok, extra) {
   check(section, 'InjectorBarSlot memo 边界', entry.includes('const InjectorBarSlot = memo(InjectorBar, (prev, next) => prev.sessionId === next.sessionId)'))
   check(section, 'sidebar 用法已切 Slot', entry.includes('h(CanvasTabSlot, {') && !/h\(CanvasTab, \{ ctx, sessionId: slotProps/.test(entry))
   check(section, '注入器用法已切 Slot', entry.includes('h(InjectorBarSlot, {'))
+  check(section, 'CanvasTabTitle memo 边界', /const CanvasTabTitleMemo = memo\(CanvasTabTitle, \(prev, next\) => langOf\(prev\.ctx\) === langOf\(next\.ctx\)\)/.test(readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')))
+  check(section, '标题用法已切 Memo', entry.includes('h(CanvasTabTitleMemo,'))
 }
 
 // ── 汇总 ──

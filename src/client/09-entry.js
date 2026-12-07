@@ -274,7 +274,7 @@
             name: 'sidebar.right.pane.tab.title',
             key: TAB_ID,
             inject: (sessionId) => ({ sessionId }),
-          }, () => h(CanvasTabTitle, { ctx }))))
+          }, () => h(CanvasTabTitleMemo, { ctx }))))
         } catch (problem) {
           reportMount('error', `pane tab slot: ${problem?.message ?? problem}`)
           for (const dispose of local.reverse()) {

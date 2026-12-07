@@ -25,6 +25,11 @@
         h('span', null, dictFor(ctx).tabTitle))
     }
 
+    // R6 #301 补防：CanvasTabTitle 在 tab 标题 slot，不在 SafeRender/memo 边界内——
+    // 父级 slot 风暴（65/s）直接打它触发 #301。memo 比较 lang（ctx 唯一消费项 tabTitle 的语言），
+    // store 驱动的运行态更新不受影响（memo 只挡 props 通道）。
+    const CanvasTabTitleMemo = memo(CanvasTabTitle, (prev, next) => langOf(prev.ctx) === langOf(next.ctx))
+
     function FloatingCanvas(props) {
       const { ctx } = props
       const ui = useStoreValue(uiState)
