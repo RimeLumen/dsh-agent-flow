@@ -74,7 +74,7 @@ function normalizeConfig(config) {
   }
 }
 
-export function apply(ctx, config) {
+export async function apply(ctx, config) {
   const configDefaults = normalizeConfig(config)
   const log = (message) => {
     try {
@@ -84,6 +84,11 @@ export function apply(ctx, config) {
   }
 
   const store = new Store()
+  // H2 竞态修复（审计）：apply 先 await store.load() 再注册任何事件监听——
+  // 此前 void store.load() 与 ctx.on 并行，agent/created、inbox/inserted、
+  // selection onCreated 都可能读到空 state（假阴性「还没有画布」）。
+  // 就绪门此前只加在路由与工具 execute，事件侧裸奔。
+  await store.load()
   const registry = new RunRegistry()
 
   const errors = createErrorSink({ dir: join(store.dir, 'errors') })
@@ -376,9 +381,8 @@ export function apply(ctx, config) {
     return setupFlowTools({ store, registry, plans, effectiveFor, configDefaults, log, toolRegistration, confirmMode: configDefaults.confirmMode }, (def) => tools.register(def))
   })
 
-  void store
-    .load()
-    .then(async () => {
+  // H2 注：store.load() 已在 apply 开头 await——此处只做加载后初始化
+  ;(async () => {
       if (!store.state.prefsLocked) {
         store.state.prefs = {
           ...DEFAULT_PREFS,

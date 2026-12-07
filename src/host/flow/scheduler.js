@@ -344,7 +344,11 @@ class GraphRunner {
       if (node.kind === 'tool.call') slot.toolCalls.push({ callId: `${node.id}:pending`, name: String(node.params?.name ?? ''), status: 'running' })
       if (node.kind === 'flow.loop') return await this.runLoop(node, runCtx, handler)
       if (node.kind === 'group.steps') return await this.runGroup(node, runCtx, handler)
-      return await Promise.race([handler.run(node, runCtx), timeout])
+      // H3 修复：race 超时赢出后，handler.run 若随后 reject 会成为 unhandled rejection
+      // （无人 await 它）。挂 no-op catch 接管——超时路径已由上层处理，此处只需消除孤儿拒绝。
+      const handlerRun = Promise.resolve(handler.run(node, runCtx))
+      handlerRun.catch(() => {})
+      return await Promise.race([handlerRun, timeout])
     } finally {
       clearTimeout(timer)
       this.record.controller.signal.removeEventListener('abort', onOuterAbort)
@@ -589,6 +593,10 @@ class GraphRunner {
       runSubflow: this.runSubflow,
       depth: this.depth,
       agent: this.agent,
+      // H6 修复：groupDepth 必须随 describe() 透传——此前嵌套 runner 用
+      // {...this.describe()} 创建但 describe 不含 groupDepth → 循环体内的
+      // GROUP_DEPTH 护栏每次从 0 起算被绕过（可无限嵌套）。
+      groupDepth: this.groupDepth ?? 0,
     }
   }
 }
