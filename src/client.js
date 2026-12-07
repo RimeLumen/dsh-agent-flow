@@ -5880,6 +5880,34 @@ window.__ModuleLoader__.load({
         if (next >= 0) focusNode(tourStops[next])
       }, [tourStops, focusNode])
 
+      // TEMP-LOOP-DIAG：1 秒渲染 >15 次时，把最近一次变更的 state 附进错误文案
+      if (typeof window !== 'undefined') {
+        const g = window.__dafLoop ?? (window.__dafLoop = { n: 0, t0: Date.now(), prev: null })
+        g.n += 1
+        const snap = {
+          flowsN: (flows ?? []).length, currentId: current?.id, updatedAt: current?.updatedAt, turn: current?.turn,
+          dirty, selectedId, issuesN: (issues ?? []).length, error, notice, busy, zoom, compact, runId, paused,
+          connecting: connecting ? 1 : 0, pointerPos: pointerPos ? 1 : 0, flowMenu, showArchived, flowDock,
+          moreOpen, searchQuery, searchIndex, motionOff, outlineOpen, collapsedN: (collapsedPhases ?? []).size,
+          tourIndex, selectedEdgeId, edgeMenu, edgeDrag: edgeDrag ? 1 : 0, mermaidOpen, composeOpen,
+          composeLen: (composeText ?? '').length, composeWarnN: (composeWarnings ?? []).length,
+          highContrast, sessionBusy, showDevPanels, confirmModeUi, themeOverride,
+          boxN: selectionBox ? 1 : 0, multiN: (multiSelectIds ?? []).size, scrollFix: scrollFix ? 1 : 0,
+          zoomSettled, spaceHeld, undoTick, diff: diff ? 1 : 0, purgePendingId,
+          expN: (experiences ?? []).length, snapT: pointerSnapTarget ? 1 : 0, midsN: (edgeMids ?? []).size,
+          planStatus: plan?.status, planTurn: plan?.turn, sessionId,
+        }
+        if (Date.now() - g.t0 > 1000) {
+          if (g.n > 15) {
+            const changed = g.prev ? Object.keys(snap).filter((k) => String(snap[k]) !== String(g.prev[k])) : []
+            const msg = `LOOP#301: CanvasTab 1 s rendered ${g.n} times; changed: ${changed.join(',') || 'props or unsampled'}`
+            throw new Error(msg)
+          }
+          g.n = 0; g.t0 = Date.now()
+        }
+        g.prev = snap
+      }
+
       if (!current) {
         return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, 'data-pan': spaceHeld ? 'true' : undefined, 'data-camera': cameraState, 'data-busy': sessionBusy ? 'true' : undefined, 'data-connecting': connecting ? 'true' : undefined, style: { height: '100%', minHeight: 0 } },
           h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),
