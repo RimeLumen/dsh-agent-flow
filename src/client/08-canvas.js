@@ -1667,7 +1667,7 @@
           const straight = Math.hypot(tail.x - head.x, tail.y - head.y) || 1
           let polyline = 0
           for (let i = 1; i < points.length; i += 1) polyline += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-          if (polyline / straight > 2.5) {
+          if (polyline / straight > ROUTE_DETOUR_LIMIT) {
             issues.push({ level: 'warning', code: 'route-detour', message: `连线绕行过长（${(polyline / straight).toFixed(1)}× 直线）：${from.title} → ${to.title}`, edgeId: edge.id })
           }
           for (const node of nodes) {

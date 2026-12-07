@@ -1611,6 +1611,9 @@ window.__ModuleLoader__.load({
 
   const keyOf = (p) => `${Math.round(p.x)}:${Math.round(p.y)}`
 
+  // M8 共享常量：绕行质检阈值——路由器与画布校验探针共用（原双口径 4.5/2.5 冲突）
+  const ROUTE_DETOUR_LIMIT = 4.5
+
   function segmentHitsRect(a, b, rect, gap) {
     const x1 = rect.x - gap, y1 = rect.y - gap, x2 = rect.x + rect.w + gap, y2 = rect.y + rect.h + gap
     const inBox = (p) => p.x >= x1 && p.x <= x2 && p.y >= y1 && p.y <= y2
@@ -1952,11 +1955,11 @@ window.__ModuleLoader__.load({
           .map((item) => item.rect)
         const route = orthogonalRoute(fromRect, toRect, fromSide, toSide, full, { clearance: 14 })
         if (route) {
-          // 路由质检（吸收 route-quality）：折线超过直线 2.5 倍视为过度绕行，回退直线。
+          // 路由质检（吸收 route-quality）：折线/直线比超 ROUTE_DETOUR_LIMIT 视为过度绕行，回退直线。
           const straight = Math.hypot(b.x - a.x, b.y - a.y) || 1
           let polyline = 0
           for (let i = 1; i < route.length; i += 1) polyline += Math.hypot(route[i].x - route[i - 1].x, route[i].y - route[i - 1].y)
-          if (polyline / straight <= 4.5) return polylineToPath(route)
+          if (polyline / straight <= ROUTE_DETOUR_LIMIT) return polylineToPath(route)
           // 回退前复查：直线若穿节点本体，宁要绕行折线也不要穿模直线（正确性优先于美观）
           const stillBlocked = full.some((rect) => segmentHitsRect(a, b, rect, 0))
           if (!stillBlocked) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
@@ -5390,7 +5393,7 @@ window.__ModuleLoader__.load({
           const straight = Math.hypot(tail.x - head.x, tail.y - head.y) || 1
           let polyline = 0
           for (let i = 1; i < points.length; i += 1) polyline += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y)
-          if (polyline / straight > 2.5) {
+          if (polyline / straight > ROUTE_DETOUR_LIMIT) {
             issues.push({ level: 'warning', code: 'route-detour', message: `连线绕行过长（${(polyline / straight).toFixed(1)}× 直线）：${from.title} → ${to.title}`, edgeId: edge.id })
           }
           for (const node of nodes) {
