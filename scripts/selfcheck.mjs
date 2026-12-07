@@ -668,6 +668,14 @@ function check(section, label, ok, extra) {
 }
 
 
+// ── 19b. 高并发压力基准（40 节点/51 边/4 泳道：布局无重叠+路由无穿模+耗时预算）──
+{
+  const section = 'stress'
+  const { spawnSync } = await import('node:child_process')
+  const run = spawnSync(process.execPath, [join(root, 'scripts', 'verify-stress.mjs')], { encoding: 'utf8', cwd: root })
+  check(section, '压力场景布局无重叠/路由无穿模/耗时 <1200ms', run.status === 0 && /stress PASS/.test(run.stdout || ''), (run.stdout || '').trim().split(String.fromCharCode(10)).slice(-1)[0] || '')
+}
+
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
 {
   const section = 'meta-guard'

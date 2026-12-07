@@ -583,9 +583,11 @@
 
 .daf-scope {
   --daf-on-brand: var(--dsw-alias-bg-base);
-  --daf-shadow-1: var(--daf-shadow-1);
-  --daf-shadow-2: var(--daf-shadow-2);
-  --daf-shadow-3: var(--daf-shadow-3);
+  // H3 修复：自引用 var(--daf-shadow-N) 构成循环 → guaranteed-invalid → 亮色下所有阴影退化为 none
+  // 亮色显式声明（暗色由 prefers-color-scheme 块与 data-theme 覆盖）
+  --daf-shadow-1: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.10);
+  --daf-shadow-2: 0 4px 8px -2px rgba(16,24,40,.10), 0 2px 4px -2px rgba(16,24,40,.06);
+  --daf-shadow-3: 0 12px 32px -8px rgba(16,24,40,.14), 0 4px 12px -4px rgba(16,24,40,.08);
   --daf-scrim: rgba(0,0,0,.42);
   --daf-edge-0:#e0563f; --daf-edge-1:#e08a2f; --daf-edge-2:#b0a02a; --daf-edge-3:#5aa832;
   --daf-edge-4:#2fa88a; --daf-edge-5:#2f8fd0; --daf-edge-6:#5a6ee0; --daf-edge-7:#9457d8;

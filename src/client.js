@@ -155,6 +155,12 @@ window.__ModuleLoader__.load({
         archiveSelected: '归档所选',
         mergeSelected: '合并所选',
         mergeDone: '已合并为新流程',
+        confirmModeLabel: '确认模式',
+        confirmAuto: '自动',
+        confirmManual: '手动',
+        undo: '撤销',
+        tool: '工具',
+        listTruncated: '列表截断',
         mergeNeedTwo: '合并至少需要选择两个流程',
         laneParent: '父级',
         laneSub: '子代理',
@@ -365,6 +371,12 @@ window.__ModuleLoader__.load({
         archiveSelected: 'Archive selected',
         mergeSelected: 'Merge selected',
         mergeDone: 'Merged into a new flow',
+        confirmModeLabel: 'Confirm mode',
+        confirmAuto: 'Auto',
+        confirmManual: 'Manual',
+        undo: 'Undo',
+        tool: 'Tool',
+        listTruncated: 'List truncated',
         mergeNeedTwo: 'Select at least two flows to merge',
         laneParent: 'Parent',
         laneSub: 'Subagent',
@@ -1303,9 +1315,11 @@ window.__ModuleLoader__.load({
 
 .daf-scope {
   --daf-on-brand: var(--dsw-alias-bg-base);
-  --daf-shadow-1: var(--daf-shadow-1);
-  --daf-shadow-2: var(--daf-shadow-2);
-  --daf-shadow-3: var(--daf-shadow-3);
+  // H3 修复：自引用 var(--daf-shadow-N) 构成循环 → guaranteed-invalid → 亮色下所有阴影退化为 none
+  // 亮色显式声明（暗色由 prefers-color-scheme 块与 data-theme 覆盖）
+  --daf-shadow-1: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.10);
+  --daf-shadow-2: 0 4px 8px -2px rgba(16,24,40,.10), 0 2px 4px -2px rgba(16,24,40,.06);
+  --daf-shadow-3: 0 12px 32px -8px rgba(16,24,40,.14), 0 4px 12px -4px rgba(16,24,40,.08);
   --daf-scrim: rgba(0,0,0,.42);
   --daf-edge-0:#e0563f; --daf-edge-1:#e08a2f; --daf-edge-2:#b0a02a; --daf-edge-3:#5aa832;
   --daf-edge-4:#2fa88a; --daf-edge-5:#2f8fd0; --daf-edge-6:#5a6ee0; --daf-edge-7:#9457d8;
@@ -4237,6 +4251,10 @@ window.__ModuleLoader__.load({
             setPointerPos(null)
             return
           }
+          // H5：Esc 退出多选（注释承诺「Esc/点单节点退出」，此前未实现——陈旧多选让单节点拖拽带着整份集合位移）
+          if (event.key === 'Escape' && multiSelectIds && multiSelectIds.size > 0) {
+            setMultiSelectIds(new Set())
+          }
           // R6 取消选中：Esc 先退连线、再退选中边
           if (event.key === 'Escape' && selectedEdgeId) {
             setSelectedEdgeId(null)
@@ -4392,14 +4410,7 @@ window.__ModuleLoader__.load({
       // needsLayout 标记；加载到标记画布时自动整理一次并清除标记。
       // 同一 updatedAt 只布局一次——避免轮询反复重排，用户拖动位置被重置。
       const laidOutRef = useRef(new Map())
-      // TEMP-TRACE：adopt 调用计数（每秒结算，>8 次即打栈）
-      const gAdopt = window.__dafAdopt ?? (window.__dafAdopt = { n: 0, t0: Date.now() })
-      gAdopt.n += 1
       const adoptWorkflow = (wf) => {
-        if (Date.now() - gAdopt.t0 > 1000) {
-          if (gAdopt.n > 8) console.log('[daf-adopt] 1s 调用 ' + gAdopt.n + ' 次；当前栈:', (new Error().stack || '').split(nl).slice(1, 7).join(' | ').slice(0, 500))
-          gAdopt.n = 0; gAdopt.t0 = Date.now()
-        }
         if (!wf) return
         if (wf.needsLayout === true && laidOutRef.current.get(wf.id) !== wf.updatedAt) {
           laidOutRef.current.set(wf.id, wf.updatedAt)
@@ -5756,6 +5767,10 @@ window.__ModuleLoader__.load({
             // 节点矩形体一律用于拖动——矩形不再是起线区域。
             // 只响应左键：中键留给画布平移，右键留给上下文菜单（手势互斥）
             if (event.button !== 0) return
+            // H5：普通左键点非多选成员节点 = 退出多选（注释承诺「点单节点退出」，此前未实现）
+            if (multiSelectIds && multiSelectIds.size > 0 && !multiSelectIds.has(node.id)) {
+              setMultiSelectIds(new Set())
+            }
             if (event.target.closest('.daf-anchor') || event.target.closest('.daf-port') || event.target.closest('button')) return
             const dragNode = current.nodes.find((item) => item.id === node.id) ?? node
             const isDragContainer = dragNode.kind === 'group.steps' || dragNode.kind === 'phase'
@@ -5949,43 +5964,9 @@ window.__ModuleLoader__.load({
         if (tourStops.length === 0) return
         const next = index < 0 ? -1 : (index + tourStops.length) % tourStops.length
         setTourIndex(next)
-        if (next >= 0) focusNode(tourStops[next])
+        if (next >= 0) focusNode(tourStops[next].id)
       }, [tourStops, focusNode])
 
-      // TEMP-LOOP-DIAG：1 秒渲染 >15 次时，把最近一次变更的 state 附进错误文案
-      if (typeof window !== 'undefined') {
-        const g = window.__dafLoop ?? (window.__dafLoop = { n: 0, t0: Date.now(), prev: null })
-        const NL_CHAR = String.fromCharCode(10)
-        g.n += 1
-        const snap = {
-          flowsN: (flows ?? []).length, currentId: current?.id, updatedAt: current?.updatedAt, turn: current?.turn,
-          dirty, selectedId, issuesN: (issues ?? []).length, error, notice, busy, zoom, compact, runId, paused,
-          connecting: connecting ? 1 : 0, pointerPos: pointerPos ? 1 : 0, flowMenu, showArchived, flowDock,
-          moreOpen, searchQuery, searchIndex, motionOff, outlineOpen, collapsedN: (collapsedPhases ?? []).size,
-          tourIndex, selectedEdgeId, edgeMenu, edgeDrag: edgeDrag ? 1 : 0, mermaidOpen, composeOpen,
-          composeLen: (composeText ?? '').length, composeWarnN: (composeWarnings ?? []).length,
-          highContrast, sessionBusy, showDevPanels, confirmModeUi, themeOverride,
-          boxN: selectionBox ? 1 : 0, multiN: (multiSelectIds ?? []).size, scrollFix: scrollFix ? 1 : 0,
-          zoomSettled, spaceHeld, undoTick, diff: diff ? 1 : 0, purgePendingId,
-          expN: (experiences ?? []).length, snapT: pointerSnapTarget ? 1 : 0, midsN: (edgeMids ?? []).size,
-          planStatus: plan?.status, planTurn: plan?.turn, sessionId,
-        }
-        if (Date.now() - g.t0 > 1000) {
-          if (g.n > 15) {
-            const chain = (g.ring || []).join(' > ')
-            const stack = ((new Error().stack || '').split(NL_CHAR).slice(1, 9).join(' | ')).slice(0, 600)
-            const msg = `LOOP#301: CanvasTab 1s x${g.n}; chain: ${chain}; renderstack: ${stack}`
-            throw new Error(msg)
-          }
-          g.n = 0; g.t0 = Date.now()
-        }
-        // 环形记录：每次渲染的变更字段（找触发器 = 爆发的第一条）
-        const diffKeys = g.prev ? Object.keys(snap).filter((k) => String(snap[k]) !== String(g.prev[k])) : []
-        g.ring = g.ring || []
-        g.ring.push(diffKeys.join('+') || '(none)')
-        if (g.ring.length > 12) g.ring.shift()
-        g.prev = snap
-      }
       if (!current) {
         return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, 'data-pan': spaceHeld ? 'true' : undefined, 'data-camera': cameraState, 'data-busy': sessionBusy ? 'true' : undefined, 'data-connecting': connecting ? 'true' : undefined, style: { height: '100%', minHeight: 0 } },
           h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),
