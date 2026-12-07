@@ -2242,15 +2242,19 @@
         }
         if (Date.now() - g.t0 > 1000) {
           if (g.n > 15) {
-            const changed = g.prev ? Object.keys(snap).filter((k) => String(snap[k]) !== String(g.prev[k])) : []
-            const msg = `LOOP#301: CanvasTab 1 s rendered ${g.n} times; changed: ${changed.join(',') || 'props or unsampled'}`
+            const chain = (g.ring || []).join(' > ')
+            const msg = `LOOP#301: CanvasTab 1s x${g.n}; chain(last 12 renders): ${chain}`
             throw new Error(msg)
           }
           g.n = 0; g.t0 = Date.now()
         }
+        // 环形记录：每次渲染的变更字段（找触发器 = 爆发的第一条）
+        const diffKeys = g.prev ? Object.keys(snap).filter((k) => String(snap[k]) !== String(g.prev[k])) : []
+        g.ring = g.ring || []
+        g.ring.push(diffKeys.join('+') || '(none)')
+        if (g.ring.length > 12) g.ring.shift()
         g.prev = snap
       }
-
       if (!current) {
         return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, 'data-pan': spaceHeld ? 'true' : undefined, 'data-camera': cameraState, 'data-busy': sessionBusy ? 'true' : undefined, 'data-connecting': connecting ? 'true' : undefined, style: { height: '100%', minHeight: 0 } },
           h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),
