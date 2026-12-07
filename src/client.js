@@ -2860,6 +2860,29 @@ window.__ModuleLoader__.load({
       const selectedSkillCount = skillNames.size
       const selectedToolCount = toolAllowed.size
 
+      // R6-TEMP-DIAG：InjectorBar #301 变更源（临时，与 CanvasTab diag 同款）
+      if (typeof window !== 'undefined') {
+        const g = window.__dafDiagIB ?? (window.__dafDiagIB = { n: 0, prev: null })
+        g.n += 1
+        if (g.n <= 40) {
+          const snap = {
+            sessionId, open, catalogN: catalog ? 1 : 0, skillsN: (catalog?.skills ?? []).length,
+            toolsN: (catalog?.tools ?? []).length, profilesN: (profiles ?? []).length,
+            effMode: effective?.mode, draftKey: JSON.stringify(draft ?? null).slice(0, 40),
+            collapsedN: Object.keys(collapsedGroups ?? {}).length, query, sourceFilter,
+            error, busy, savedAt, reloadToken, flashKey, presetOpen, capsN: hostCaps ? Object.keys(hostCaps).length : 0,
+            planStatus: plan?.status, planTurn: plan?.turn, planSteps: (plan?.steps ?? []).length,
+          }
+          if (g.prev) {
+            const changed = Object.keys(snap).filter((k) => String(snap[k]) !== String(g.prev[k]))
+            if (changed.length > 0) console.log(`[daf-diag-IB] 渲染#${g.n} 变更: ${changed.join(', ')}`)
+          } else {
+            console.log('[daf-diag-IB] 渲染#1（首次）')
+          }
+          g.prev = snap
+        }
+      }
+
       return h('div', { className: 'daf-scope' },
         h(StyleTag, { css: BASE_CSS }),
         h('div', { className: `daf-bar${selectedSkillCount + selectedToolCount > 0 ? '' : ' daf-bar-compact'}`, 'data-mode': draft.mode },
