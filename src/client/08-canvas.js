@@ -2226,6 +2226,7 @@
       // TEMP-LOOP-DIAG：1 秒渲染 >15 次时，把最近一次变更的 state 附进错误文案
       if (typeof window !== 'undefined') {
         const g = window.__dafLoop ?? (window.__dafLoop = { n: 0, t0: Date.now(), prev: null })
+        const NL_CHAR = String.fromCharCode(10)
         g.n += 1
         const snap = {
           flowsN: (flows ?? []).length, currentId: current?.id, updatedAt: current?.updatedAt, turn: current?.turn,
@@ -2243,7 +2244,8 @@
         if (Date.now() - g.t0 > 1000) {
           if (g.n > 15) {
             const chain = (g.ring || []).join(' > ')
-            const msg = `LOOP#301: CanvasTab 1s x${g.n}; chain(last 12 renders): ${chain}`
+            const stack = ((new Error().stack || '').split(NL_CHAR).slice(1, 9).join(' | ')).slice(0, 600)
+            const msg = `LOOP#301: CanvasTab 1s x${g.n}; chain: ${chain}; renderstack: ${stack}`
             throw new Error(msg)
           }
           g.n = 0; g.t0 = Date.now()
