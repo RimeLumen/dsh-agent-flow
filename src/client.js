@@ -4330,7 +4330,14 @@ window.__ModuleLoader__.load({
       // needsLayout 标记；加载到标记画布时自动整理一次并清除标记。
       // 同一 updatedAt 只布局一次——避免轮询反复重排，用户拖动位置被重置。
       const laidOutRef = useRef(new Map())
+      // TEMP-TRACE：adopt 调用计数（每秒结算，>8 次即打栈）
+      const gAdopt = window.__dafAdopt ?? (window.__dafAdopt = { n: 0, t0: Date.now() })
+      gAdopt.n += 1
       const adoptWorkflow = (wf) => {
+        if (Date.now() - gAdopt.t0 > 1000) {
+          if (gAdopt.n > 8) console.log('[daf-adopt] 1s 调用 ' + gAdopt.n + ' 次；当前栈:', (new Error().stack || '').split(nl).slice(1, 7).join(' | ').slice(0, 500))
+          gAdopt.n = 0; gAdopt.t0 = Date.now()
+        }
         if (!wf) return
         if (wf.needsLayout === true && laidOutRef.current.get(wf.id) !== wf.updatedAt) {
           laidOutRef.current.set(wf.id, wf.updatedAt)
