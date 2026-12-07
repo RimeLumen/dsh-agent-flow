@@ -1,5 +1,5 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
-import { DEFAULT_PREFS } from '../store.js'
+import { DEFAULT_PREFS, clampPref } from '../store.js'
 import { normalizeProfile } from '../selection.js'
 import { normalizeWorkflow } from '../flow/model.js'
 import { queryParam, readString, writeJson } from './http.js'
@@ -22,19 +22,22 @@ export function dataRoutes(deps) {
         const next = await store.mutate((state) => {
           const prefs = { ...DEFAULT_PREFS, ...(state.prefs ?? {}) }
           if (typeof body.mode === 'string' && ['index', 'preload', 'whitelist'].includes(body.mode)) prefs.mode = body.mode
-          if (Number.isFinite(Number(body.promptBudget))) prefs.promptBudget = Math.max(1000, Math.min(200000, Math.floor(Number(body.promptBudget))))
+          prefs.promptBudget = clampPref('promptBudget', body.promptBudget, prefs.promptBudget)
           if (typeof body.lockoutGuard === 'boolean') prefs.lockoutGuard = body.lockoutGuard
-          if (Number.isFinite(Number(body.maxParallel))) prefs.maxParallel = Math.max(1, Math.min(8, Math.floor(Number(body.maxParallel))))
-          if (Number.isFinite(Number(body.nodeTimeoutMs))) prefs.nodeTimeoutMs = Math.max(1000, Math.min(3600000, Math.floor(Number(body.nodeTimeoutMs))))
+          prefs.maxParallel = clampPref('maxParallel', body.maxParallel, prefs.maxParallel)
+          prefs.nodeTimeoutMs = clampPref('nodeTimeoutMs', body.nodeTimeoutMs, prefs.nodeTimeoutMs)
           if (typeof body.appendOutputToChat === 'boolean') prefs.appendOutputToChat = body.appendOutputToChat
           if (typeof body.highContrast === 'boolean') prefs.highContrast = body.highContrast
-          if (Number.isFinite(Number(body.planTimeoutMs))) prefs.planTimeoutMs = Math.max(5000, Math.min(3600000, Math.floor(Number(body.planTimeoutMs))))
+          prefs.planTimeoutMs = clampPref('planTimeoutMs', body.planTimeoutMs, prefs.planTimeoutMs)
           if (Number.isFinite(Number(body.canvasZoom))) prefs.canvasZoom = Math.max(0.35, Math.min(2.5, Number(body.canvasZoom)))
           if (typeof body.showDevPanels === 'boolean') prefs.showDevPanels = body.showDevPanels
           // R6 确认模式（用户指令）：画布滑条运行时切换 auto/manual
           if (typeof body.confirmMode === 'string' && ['auto', 'manual'].includes(body.confirmMode)) prefs.confirmMode = body.confirmMode
           state.prefs = prefs
-          state.prefsLocked = true
+          // M7 修复：锁语义改为显式——仅当 body.locked === true 时置锁；
+          // 此前任何字段更新都永久置 prefsLocked 且无解锁路径（用户改一次
+          // 画布设置就再也回不去配置默认值）。body.locked === false 可解锁。
+          if (typeof body.locked === 'boolean') state.prefsLocked = body.locked
           return prefs
         })
         writeJson(res, 200, { ok: true, prefs: next })

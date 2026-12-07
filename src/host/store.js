@@ -23,6 +23,21 @@ export const DEFAULT_PREFS = Object.freeze({
   showDevPanels: false,
 })
 
+// M11：数值钳制单一真源——index.js normalizeConfig 与 routes/data.js PUT /prefs
+// 此前各有一份 max/min/floor 复制，范围漂移即双口径。
+const PREF_RANGES = Object.freeze({
+  promptBudget: [1000, 200000],
+  maxParallel: [1, 8],
+  nodeTimeoutMs: [1000, 3600000],
+  planTimeoutMs: [5000, 3600000],
+})
+
+export function clampPref(key, raw, fallback) {
+  const range = PREF_RANGES[key]
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return fallback
+  return Math.max(range[0], Math.min(range[1], Math.floor(value)))
+}
 export function resolveDataDir(env = process.env) {
   const base = env.DSH_PROFILE_DIR || env.DSH_HOME || join(homedir(), '.dsh')
   return join(base, 'agent-flow')

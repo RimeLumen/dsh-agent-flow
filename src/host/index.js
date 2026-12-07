@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_PREFS, Store, strList } from './store.js'
+import { DEFAULT_PREFS, Store, strList, clampPref } from './store.js'
 import { createErrorSink } from './errors.js'
 import { buildCatalog, catalogCacheFrom, loadSkillBody, scopeFor } from './catalog.js'
 import {
@@ -51,23 +51,15 @@ function normalizeConfig(config) {
   const mode = ['index', 'preload', 'whitelist'].includes(input.mode) ? input.mode : DEFAULT_PREFS.mode
   return {
     mode,
-    promptBudget: Number.isFinite(Number(input.promptBudget))
-      ? Math.max(1000, Math.min(200000, Math.floor(Number(input.promptBudget))))
-      : DEFAULT_PREFS.promptBudget,
+    promptBudget: clampPref('promptBudget', input.promptBudget, DEFAULT_PREFS.promptBudget),
     lockoutGuard: input.lockoutGuard !== false,
-    maxParallel: Number.isFinite(Number(input.maxParallel))
-      ? Math.max(1, Math.min(8, Math.floor(Number(input.maxParallel))))
-      : DEFAULT_PREFS.maxParallel,
-    nodeTimeoutMs: Number.isFinite(Number(input.nodeTimeoutMs))
-      ? Math.max(1000, Math.min(3600000, Math.floor(Number(input.nodeTimeoutMs))))
-      : DEFAULT_PREFS.nodeTimeoutMs,
+    maxParallel: clampPref('maxParallel', input.maxParallel, DEFAULT_PREFS.maxParallel),
+    nodeTimeoutMs: clampPref('nodeTimeoutMs', input.nodeTimeoutMs, DEFAULT_PREFS.nodeTimeoutMs),
     escapeTools: Array.isArray(input.escapeTools) ? strList(input.escapeTools) : [...ESCAPE_TOOLS],
 
     planFirst: input.planFirst !== false,
 
-    planTimeoutMs: Number.isFinite(Number(input.planTimeoutMs))
-      ? Math.max(5000, Math.min(3600000, Math.floor(Number(input.planTimeoutMs))))
-      : 120000,
+    // M11：兜底原为硬编码 120000——与 DEFAULT_PREFS.planTimeoutMs 重复真源
     // R6 确认模式（用户指令）：默认 auto——flow_plan 发布后立即确认不阻塞（避免用户忙时空等待）；
     // manual 保留旧行为（阻塞等待用户在画布确认/调整）。
     confirmMode: input.confirmMode === 'manual' ? 'manual' : 'auto',
