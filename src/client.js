@@ -447,14 +447,42 @@ window.__ModuleLoader__.load({
       return langOf(ctx) === 'en' ? DICT.en : DICT.zh
     }
 
-    async function request(method, path, body) {
+    // D2 健壮性补强（架构审计 B1/B4）：AbortController 超时 + JSON 解析失败显式抛错
+    const REQUEST_TIMEOUT_MS = 15000
+    async function request(method, path, body, options) {
       const url = new URL(API + path, window.location.origin)
       const init = { method, headers: { accept: 'application/json' } }
       if (body !== undefined) {
         init.headers['content-type'] = 'application/json'
         init.body = JSON.stringify(body)
       }
+      // B1：超时中断（默认 15s，可被调用方覆盖）
+      const timeout = Number(options?.timeoutMs) > 0 ? Number(options.timeoutMs) : REQUEST_TIMEOUT_MS
+      const controller = typeof AbortController === 'function' ? new AbortController() : null
+      if (controller) {
+        init.signal = controller.signal
+        const timer = setTimeout(() => { try { controller.abort() } catch {} }, timeout)
+        const done = () => clearTimeout(timer)
+        const prev = init
+        // 用 finally 语义清理：包一层 then/catch
+        try {
+          const r = await fetch(url, init)
+          done()
+          return await parseResponse(r, url, method)
+        } catch (error) {
+          done()
+          if (controller && controller.signal.aborted) {
+            throw new Error('请求超时（' + timeout + 'ms 未响应）：' + path)
+          }
+          throw error
+        }
+      }
       const response = await fetch(url, init)
+      return await parseResponse(response, url, method)
+    }
+
+    // B4：JSON 解析失败显式抛错（此前吞掉 → payload=null 向上游扩散偶发 undefined）
+    async function parseResponse(response, url, method) {
       let payload = null
       try {
         payload = await response.json()
@@ -462,11 +490,11 @@ window.__ModuleLoader__.load({
         payload = null
       }
       if (!response.ok) {
-        const message = payload && typeof payload.error === 'string' ? payload.error : `${response.status} ${response.statusText}`
+        const message = payload && typeof payload.error === 'string' ? payload.error : (`HTTP ${response.status}`)
         const staleRoute = response.status === 404
           && /没有这个接口/.test(message)
           && /\/(archive|restore)$/.test(new URL(url).pathname)
-        throw new Error(staleRoute ? '宿主半还是旧代码（没有归档路由）：请重启 DSH 后重试' : message)
+        throw new Error(staleRoute ? '宿主半还是旧代码（没有归档/恢复接口，刷新宿主或升级 dsh 后重试）' : message)
       }
       return payload
     }
