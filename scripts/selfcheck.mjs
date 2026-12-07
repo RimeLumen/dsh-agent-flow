@@ -598,23 +598,34 @@ function check(section, label, ok, extra) {
 {
   const section = 'storm-guard'
   const entry = readFileSync(join(root, 'src', 'client', '09-entry.js'), 'utf8')
+  const shell = readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')
+  const dictShard = readFileSync(join(root, 'src', 'client', '02-dict.js'), 'utf8')
+  const canvasShard = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
+  const NL_CHAR = String.fromCharCode(10)
+  const allShards = ['01-shim','02-dict','03-api','04-css','05-engine','06-shell','07-panels','08-canvas','09-entry']
+    .map((f) => readFileSync(join(root, 'src', 'client', f + '.js'), 'utf8')).join(NL_CHAR)
+  const badDeps = allShards.split(NL_CHAR).filter((l) => /\}, \[/.test(l) && /updatedAt/.test(l))
   check(section, 'CanvasTabSlot memo 边界', entry.includes('const CanvasTabSlot = memo(CanvasTab, (prev, next) => prev.sessionId === next.sessionId)'))
   check(section, 'InjectorBarSlot memo 边界', entry.includes('const InjectorBarSlot = memo(InjectorBar, (prev, next) => prev.sessionId === next.sessionId)'))
-  check(section, 'sidebar 用法已切 Slot', entry.includes('h(CanvasTabSlot, {') && !/h\(CanvasTab, \{ ctx, sessionId: slotProps/.test(entry))
+  check(section, 'sidebar 用法已切 Slot', entry.includes('h(CanvasTabSlot, { ctx, sessionId: slotProps'))
   check(section, '注入器用法已切 Slot', entry.includes('h(InjectorBarSlot, {'))
-  check(section, 'CanvasTabTitle memo 边界', /const CanvasTabTitleMemo = memo\(CanvasTabTitle, \(prev, next\) => langOf\(prev\.ctx\) === langOf\(next\.ctx\)\)/.test(readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')))
+  check(section, 'CanvasTabTitle memo 边界', /const CanvasTabTitleMemo = memo\(CanvasTabTitle, \(prev, next\) => langOf\(prev\.ctx\) === langOf\(next\.ctx\)\)/.test(shell))
   check(section, '标题用法已切 Memo', entry.includes('h(CanvasTabTitleMemo,'))
-  const shell = readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')
-  check(section, 'main slot 已切 Slot', entry.includes("h(CanvasTabSlot, { ctx })))))"))
+  check(section, 'main slot 已切 Slot', entry.includes('h(CanvasTabSlot, { ctx })))))'))
   check(section, '悬浮层内层已切 Slot', shell.includes('h(CanvasTabSlot, { ctx, sessionId: ui.sessionId })'))
-  // D1 SafeRender 自愈 + 全覆盖
-  check(section, 'SafeRender resetKey 自愈', shell.includes("prevProps.resetKey !== this.props.resetKey && this.state.error") && shell.includes('autoLeft: 2'))
-  const srUses = (entry.match(/SafeRender, \{ resetKey/g) || []).length
-  check(section, 'SafeRender resetKey 全覆盖（≥5 处）', srUses >= 5, srUses + ' 处')
-  check(section, 'HeaderButton 已包边界', entry.includes("h(SafeRender, { resetKey: 'header:'"))
-  check(section, 'SettingsSection 已包边界', entry.includes("h(SafeRender, { resetKey: 'settings' }"))
   check(section, '全库无裸 h(CanvasTab, 渲染', !/[^k]h\(CanvasTab, \{/.test(entry) && !/[^k]h\(CanvasTab, \{/.test(shell))
+  check(section, 'SafeRender resetKey 自愈', shell.includes('prevProps.resetKey !== this.props.resetKey && this.state.error') && shell.includes('autoLeft: 2'))
+  check(section, 'SafeRender resetKey 全覆盖', (entry.match(/SafeRender, \{ resetKey/g) || []).length >= 5)
+  check(section, 'HeaderButton 已包边界', entry.includes("resetKey: 'header:'"))
+  check(section, 'SettingsSection 已包边界', entry.includes("resetKey: 'settings'"))
+  check(section, 'request AbortController 超时（B1）', dictShard.includes('AbortController') && dictShard.includes('REQUEST_TIMEOUT_MS = 15000'))
+  check(section, 'request 超时抛显式错', dictShard.includes('请求超时（'))
+  check(section, 'parseResponse 解析失败显式化（B4）', dictShard.includes('async function parseResponse'))
+  check(section, '404 旧宿主路由语义保留', dictShard.includes('staleRoute'))
+  check(section, 'activeRun.set 内容比较（B2）', canvasShard.includes('same.runId !== runId') && canvasShard.includes('same.status !== run.status'))
+  check(section, '全库无 deps 引用裸 updatedAt', badDeps.length === 0, badDeps.length + ' 处')
 }
+
 
 // ── 汇总 ──
 const bySection = new Map()

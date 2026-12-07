@@ -176,7 +176,14 @@
       const run = useRunStream(runId)
 
       useEffect(() => {
-        activeRun.set({ runId, status: run.status, cursor: run.cursor })
+        // D3 内容比较：仅当 runId/status/cursor 内容变化才 set——此前每次 effect 运行都传新对象，
+        // useSyncExternalStore 订阅者（CanvasTabTitle 等）被无条件强制重渲染（memo 挡不住 store 驱动），
+        // 父级风暴期叠加 store 通知即构成 #301 的第二条通道。
+        const cursorKey = (run.cursor ?? []).join(',')
+        const same = activeRun.get()
+        if (same.runId !== runId || same.status !== run.status || (same.cursor ?? []).join(',') !== cursorKey) {
+          activeRun.set({ runId, status: run.status, cursor: run.cursor })
+        }
       }, [runId, run.status, run.cursor])
 
       useEffect(() => {
