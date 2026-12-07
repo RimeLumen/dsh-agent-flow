@@ -195,6 +195,30 @@ export async function buildCatalog(ctx, options = {}) {
   }
 }
 
+// M10：预载预算加载单一真源——index.js textFor 与 flow/handlers.js inject.skill
+// 此前各有一份 used/remaining/截断文案循环（语义必须一致：预算耗尽即停、超长截断）。
+export async function loadSkillBodiesWithinBudget(services, names, budget, opts = {}) {
+  const limit = Number(budget) > 0 ? Number(budget) : 0
+  const bodies = []
+  const missing = []
+  let used = 0
+  for (const name of Array.isArray(names) ? names : []) {
+    if (used >= limit) {
+      missing.push(`${name}（超出预算未加载）`)
+      continue
+    }
+    const body = await loadSkillBody(services, name, opts)
+    if (!body) {
+      missing.push(name)
+      continue
+    }
+    const remaining = limit - used
+    const content = body.content.length > remaining ? `${body.content.slice(0, remaining)}\n…（截断）` : body.content
+    used += content.length
+    bodies.push({ name, content })
+  }
+  return { bodies, missing }
+}
 export function catalogCacheFrom(snapshot) {
   return {
     at: Date.now(),

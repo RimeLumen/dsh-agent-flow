@@ -1,5 +1,5 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
-import { loadSkillBody } from '../catalog.js'
+import { loadSkillBody, loadSkillBodiesWithinBudget } from '../catalog.js'
 import { buildSelectionText, resolveEffective } from '../selection.js'
 import { runExpr } from './expr.js'
 import { edgesFromPort } from './model.js'
@@ -163,22 +163,10 @@ export const HANDLERS = Object.freeze({
       const bodies = []
       const missing = []
       if (wantBody) {
-        let used = 0
-        for (const name of names) {
-          if (used >= budget) {
-            missing.push(`${name}（超出预算未加载）`)
-            continue
-          }
-          const body = await loadSkillBody(runCtx.services, name, { sessionId: runCtx.sessionId, cwd: runCtx.cwd })
-          if (!body) {
-            missing.push(name)
-            continue
-          }
-          const remaining = budget - used
-          const content = body.content.length > remaining ? `${body.content.slice(0, remaining)}\n…（截断）` : body.content
-          used += content.length
-          bodies.push({ name, content })
-        }
+        // M10：预算循环移交共享 loadSkillBodiesWithinBudget
+        const loaded = await loadSkillBodiesWithinBudget(runCtx.services, names, budget, { sessionId: runCtx.sessionId, cwd: runCtx.cwd })
+        bodies.push(...loaded.bodies)
+        missing.push(...loaded.missing)
       }
       const header = wantBody && bodies.length > 0
         ? `【Agent Flow · 预载技能】\n${bodies.map((b) => `--- ${b.name} ---\n${b.content}`).join('\n\n')}`

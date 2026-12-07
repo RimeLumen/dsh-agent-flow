@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_PREFS, Store, strList, clampPref } from './store.js'
 import { createErrorSink } from './errors.js'
-import { buildCatalog, catalogCacheFrom, loadSkillBody, scopeFor } from './catalog.js'
+import { loadSkillBodiesWithinBudget, buildCatalog, catalogCacheFrom, loadSkillBody, scopeFor } from './catalog.js'
 import {
   ESCAPE_TOOLS,
   attachSelectionLifecycle,
@@ -111,16 +111,9 @@ export async function apply(ctx, config) {
 
     const bodies = []
     if (eff.mode === 'preload' && Array.isArray(eff.skillPreload) && eff.skillPreload.length > 0) {
-      let used = 0
-      for (const skillName of eff.skillPreload) {
-        if (used >= eff.promptBudget) break
-        const body = await loadSkillBody(ctx, skillName, {})
-        if (!body) continue
-        const remaining = eff.promptBudget - used
-        const content = body.content.length > remaining ? `${body.content.slice(0, remaining)}\n…（截断）` : body.content
-        used += content.length
-        bodies.push({ name: skillName, content })
-      }
+      // M10：预算循环移交共享 loadSkillBodiesWithinBudget
+      const loaded = await loadSkillBodiesWithinBudget(ctx, eff.skillPreload, eff.promptBudget, {})
+      bodies.push(...loaded.bodies)
     }
     return buildSelectionText(eff, cache, bodies)
   }
