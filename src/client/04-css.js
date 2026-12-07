@@ -66,7 +66,6 @@
 .daf-more-group { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; }
 
 /* 流程管理壳已改为贴屏右侧抽屉（daf-drawer-right），旧的圆钮定位样式随之移除。 */
-.daf-dock-badge { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; border-radius: 999px;
   background: var(--dsw-alias-brand-primary); color: var(--daf-on-brand); font-size: 10px; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
 /* 旧 dock body 的绝对定位样式已随抽屉化移除（抽屉容器提供滚动与背景）。 */
@@ -271,7 +270,6 @@
 .daf-panel[data-closing="true"] { animation: daf-panel-out var(--daf-t-fast) var(--daf-ease-in) 1 forwards; }
 @keyframes daf-panel-out { to { opacity: 0; transform: translateY(-4px) scale(.995); } }
 
-.daf-tab[data-active="true"] { color: var(--dsw-alias-label-primary); }
 
 .daf-preset { display: flex; align-items: center; gap: 8px; border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 10px; padding: 6px 8px; background: var(--dsw-alias-bg-layer-1);
@@ -654,10 +652,8 @@
   background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);
   transform: scale(1.7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, transparent); }
 
-.daf-flows::-webkit-scrollbar { height: 4px; }
 .daf-flow-cell { position: relative; display: inline-flex; }
 .daf-flow-name { max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.daf-flows .daf-chip[data-session="true"] { border-style: dashed; }
 .daf-flow-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 8; display: flex; flex-direction: column; gap: 4px;
   min-width: 132px; padding: 6px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
   background: var(--dsw-alias-bg-overlay); box-shadow: var(--daf-shadow-2);

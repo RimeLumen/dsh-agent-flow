@@ -46,7 +46,6 @@ window.__ModuleLoader__.load({
         dataPath: '数据文件',
         exportData: '导出 JSON',
         importData: '导入 JSON',
-        importMode: '导入方式',
         importMerge: '合并',
         importReplace: '覆盖',
         run: '运行',
@@ -75,8 +74,6 @@ window.__ModuleLoader__.load({
         runsTitle: '运行',
         logs: '日志',
         checkpointAsk: '需要你的确认',
-        answer: '回答',
-        diagnostics: '诊断',
         tabTitle: '流程',
         openCanvas: '流程画布',
         stepList: '步骤',
@@ -85,7 +82,6 @@ window.__ModuleLoader__.load({
         maxParallel: '并发上限',
         nodeTimeout: '节点超时（毫秒）',
         defaultMode: '默认模式',
-        groups: '自定义分组',
         loading: '加载中…',
         effective: '生效解析',
         targetSession: '当前会话',
@@ -113,7 +109,6 @@ window.__ModuleLoader__.load({
         archiveFlow: '归档',
         restoreFlow: '恢复',
         purgeFlow: '永久删除',
-        showArchived: '回收站',
         archivedBadge: '已归档',
         archivedNotice: '已移入回收站',
         flowDock: '流程',
@@ -162,10 +157,6 @@ window.__ModuleLoader__.load({
         tool: '工具',
         listTruncated: '列表截断',
         mergeNeedTwo: '合并至少需要选择两个流程',
-        laneParent: '父级',
-        laneSub: '子代理',
-        originInherit: '父级延续',
-        originMerge: '合并产物',
         selectFlow: '选择该流程',
         batchDone: '批量操作完成',
         compose: '组合为提示词',
@@ -219,7 +210,6 @@ window.__ModuleLoader__.load({
         aiConfigured: 'AI 自动配置',
         duplicate: '复制',
         rename: '重命名',
-        edit: '编辑',
         presetsEmpty: '还没有方案。点「新建方案」，或让 AI 重新生成默认方案。',
         deletePreset: '删除方案',
         planWait: '计划确认等待（毫秒）',
@@ -262,7 +252,6 @@ window.__ModuleLoader__.load({
         dataPath: 'Data file',
         exportData: 'Export JSON',
         importData: 'Import JSON',
-        importMode: 'Import mode',
         importMerge: 'Merge',
         importReplace: 'Replace',
         run: 'Run',
@@ -291,8 +280,6 @@ window.__ModuleLoader__.load({
         runsTitle: 'Runs',
         logs: 'Logs',
         checkpointAsk: 'Your confirmation is needed',
-        answer: 'Answer',
-        diagnostics: 'Diagnostics',
         tabTitle: 'Flow',
         openCanvas: 'Flow canvas',
         stepList: 'Steps',
@@ -301,7 +288,6 @@ window.__ModuleLoader__.load({
         maxParallel: 'Max parallel nodes',
         nodeTimeout: 'Node timeout (ms)',
         defaultMode: 'Default mode',
-        groups: 'Custom groups',
         loading: 'Loading…',
         effective: 'effective',
         targetSession: 'this session',
@@ -329,7 +315,6 @@ window.__ModuleLoader__.load({
         archiveFlow: 'Archive',
         restoreFlow: 'Restore',
         purgeFlow: 'Delete forever',
-        showArchived: 'Recycle bin',
         archivedBadge: 'archived',
         archivedNotice: 'Moved to the recycle bin',
         flowDock: 'Flows',
@@ -378,10 +363,6 @@ window.__ModuleLoader__.load({
         tool: 'Tool',
         listTruncated: 'List truncated',
         mergeNeedTwo: 'Select at least two flows to merge',
-        laneParent: 'Parent',
-        laneSub: 'Subagent',
-        originInherit: 'Inherited from parent',
-        originMerge: 'Merged',
         selectFlow: 'Select this flow',
         batchDone: 'Batch done',
         compose: 'Compose prompt',
@@ -435,7 +416,6 @@ window.__ModuleLoader__.load({
         aiConfigured: 'AI configured',
         duplicate: 'Duplicate',
         rename: 'Rename',
-        edit: 'Edit',
         presetsEmpty: 'No presets yet. Create one, or let the AI regenerate the default.',
         deletePreset: 'Delete preset',
         planWait: 'Plan confirmation wait (ms)',
@@ -799,7 +779,6 @@ window.__ModuleLoader__.load({
 .daf-more-group { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; }
 
 /* 流程管理壳已改为贴屏右侧抽屉（daf-drawer-right），旧的圆钮定位样式随之移除。 */
-.daf-dock-badge { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; border-radius: 999px;
   background: var(--dsw-alias-brand-primary); color: var(--daf-on-brand); font-size: 10px; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
 /* 旧 dock body 的绝对定位样式已随抽屉化移除（抽屉容器提供滚动与背景）。 */
@@ -1004,7 +983,6 @@ window.__ModuleLoader__.load({
 .daf-panel[data-closing="true"] { animation: daf-panel-out var(--daf-t-fast) var(--daf-ease-in) 1 forwards; }
 @keyframes daf-panel-out { to { opacity: 0; transform: translateY(-4px) scale(.995); } }
 
-.daf-tab[data-active="true"] { color: var(--dsw-alias-label-primary); }
 
 .daf-preset { display: flex; align-items: center; gap: 8px; border: 1px solid var(--dsw-alias-border-l1);
   border-radius: 10px; padding: 6px 8px; background: var(--dsw-alias-bg-layer-1);
@@ -1387,10 +1365,8 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);
   transform: scale(1.7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, transparent); }
 
-.daf-flows::-webkit-scrollbar { height: 4px; }
 .daf-flow-cell { position: relative; display: inline-flex; }
 .daf-flow-name { max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.daf-flows .daf-chip[data-session="true"] { border-style: dashed; }
 .daf-flow-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 8; display: flex; flex-direction: column; gap: 4px;
   min-width: 132px; padding: 6px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
   background: var(--dsw-alias-bg-overlay); box-shadow: var(--daf-shadow-2);
