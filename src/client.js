@@ -6374,7 +6374,7 @@ window.__ModuleLoader__.load({
         id: 'agent-flow-injector',
         order: 50,
         label: () => 'Agent Flow',
-      }, (slotProps) => h(SafeRender, null, h(InjectorBar, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
+      }, (slotProps) => h(SafeRender, null, h(InjectorBarSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
       disposers.push(disposeInjector)
 
       const disposeSettings = ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -6422,7 +6422,7 @@ window.__ModuleLoader__.load({
             name: 'sidebar.right.pane.tab',
             key: TAB_ID,
             inject: (sessionId) => ({ sessionId }),
-          }, (slotProps) => h(SafeRender, null, h(CanvasTab, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
+          }, (slotProps) => h(SafeRender, null, h(CanvasTabSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
           local.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
             name: 'sidebar.right.pane.tab.title',
             key: TAB_ID,
@@ -6493,6 +6493,11 @@ window.__ModuleLoader__.load({
       }
     }
 
+    // R6 #301 根治（真机 LOOP#301 定位：12 连渲 chain=(none)，插件自身零 setState，
+    // 根因为宿主 slot 树每秒 ~65 次重渲染（流式输出/状态事件）经 ctx props 新引用传导）。
+    // memo 边界按 sessionId 比较：宿主同会话风暴不再进组件；组件内部 setState 不受影响。
+    const CanvasTabSlot = memo(CanvasTab, (prev, next) => prev.sessionId === next.sessionId)
+    const InjectorBarSlot = memo(InjectorBar, (prev, next) => prev.sessionId === next.sessionId)
     return { inject: ['slots'], apply }
   },
 })

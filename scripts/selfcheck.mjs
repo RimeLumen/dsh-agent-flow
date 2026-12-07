@@ -594,6 +594,16 @@ function check(section, label, ok, extra) {
   check(section, '无 effect deps 引用 updatedAt', badDeps.length === 0, badDeps.length + ' 处')
 }
 
+// ── 19. 父级风暴隔离断言（#301 根治：memo 边界按 sessionId）──
+{
+  const section = 'storm-guard'
+  const entry = readFileSync(join(root, 'src', 'client', '09-entry.js'), 'utf8')
+  check(section, 'CanvasTabSlot memo 边界', entry.includes('const CanvasTabSlot = memo(CanvasTab, (prev, next) => prev.sessionId === next.sessionId)'))
+  check(section, 'InjectorBarSlot memo 边界', entry.includes('const InjectorBarSlot = memo(InjectorBar, (prev, next) => prev.sessionId === next.sessionId)'))
+  check(section, 'sidebar 用法已切 Slot', entry.includes('h(CanvasTabSlot, {') && !/h\(CanvasTab, \{ ctx, sessionId: slotProps/.test(entry))
+  check(section, '注入器用法已切 Slot', entry.includes('h(InjectorBarSlot, {'))
+}
+
 // ── 汇总 ──
 const bySection = new Map()
 for (const r of results) {
