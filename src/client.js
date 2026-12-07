@@ -792,16 +792,12 @@ window.__ModuleLoader__.load({
 .daf-confirm-toggle-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
   background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .3); transition: transform var(--daf-t-fast) var(--daf-ease); }
 .daf-confirm-toggle[aria-checked="true"] .daf-confirm-toggle-knob { transform: translateX(14px); }
-.daf-btn-lg { padding: 6px 14px; font-size: 12.5px; font-weight: 600; }
 .daf-toolbar-sep { width: 1px; align-self: stretch; margin: 3px 2px; background: var(--dsw-alias-border-l1); }
 .daf-btn .daf-icon { flex: none; }
 .daf-flow-menu.daf-more-menu { left: auto; right: 0; }
 .daf-more-group { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; }
 
 /* 流程管理壳已改为贴屏右侧抽屉（daf-drawer-right），旧的圆钮定位样式随之移除。 */
-.daf-dock-badge { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; border-radius: 999px;
-  background: var(--dsw-alias-brand-primary); color: var(--daf-on-brand); font-size: 10px; font-weight: 600;
-  display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
 .daf-dock-badge { position: absolute; top: -5px; right: -5px; min-width: 17px; height: 17px; border-radius: 999px;
   background: var(--dsw-alias-brand-primary); color: var(--daf-on-brand); font-size: 10px; font-weight: 600;
   display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
@@ -938,9 +934,6 @@ window.__ModuleLoader__.load({
   justify-content: center; z-index: 60; padding: 16px; }
 .daf-modal { background: var(--dsw-alias-bg-overlay); border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px;
   max-width: min(560px, 92vw); max-height: 86vh; overflow: auto; padding: 14px; width: 100%; }
-.daf-popover { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; min-width: 220px;
-  background: var(--dsw-alias-bg-overlay); border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;
-  box-shadow: var(--daf-shadow-1); padding: 8px; }
 .daf-anchor { position: relative; display: inline-flex; }
 .daf-section { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
 .daf-section h3 { margin: 0; font-size: 14px; }
@@ -1010,9 +1003,6 @@ window.__ModuleLoader__.load({
 .daf-panel[data-closing="true"] { animation: daf-panel-out var(--daf-t-fast) var(--daf-ease-in) 1 forwards; }
 @keyframes daf-panel-out { to { opacity: 0; transform: translateY(-4px) scale(.995); } }
 
-.daf-tabs { display: inline-flex; position: relative; border: 1px solid var(--dsw-alias-border-l1); border-radius: 999px; padding: 2px; gap: 2px; }
-.daf-tab { position: relative; z-index: 1; border: none; background: none; color: var(--dsw-alias-label-secondary);
-  font-size: 12px; padding: 3px 12px; border-radius: 999px; cursor: pointer; transition: color var(--daf-t-fast) var(--daf-ease-out); }
 .daf-tab[data-active="true"] { color: var(--dsw-alias-label-primary); }
 
 .daf-preset { display: flex; align-items: center; gap: 8px; border: 1px solid var(--dsw-alias-border-l1);
@@ -1396,12 +1386,9 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-brand-primary); border-color: var(--dsw-alias-brand-primary);
   transform: scale(1.7); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 26%, transparent); }
 
-.daf-flows { display: flex; align-items: center; gap: 6px; overflow-x: auto; max-width: min(52vw, 620px); padding-bottom: 2px; }
 .daf-flows::-webkit-scrollbar { height: 4px; }
 .daf-flow-cell { position: relative; display: inline-flex; }
 .daf-flow-name { max-width: 168px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.daf-flows .daf-chip[data-active="true"] { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary);
-  box-shadow: 0 0 0 1px var(--daf-glow-soft); }
 .daf-flows .daf-chip[data-session="true"] { border-style: dashed; }
 .daf-flow-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 8; display: flex; flex-direction: column; gap: 4px;
   min-width: 132px; padding: 6px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 10px;

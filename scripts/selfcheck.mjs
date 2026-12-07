@@ -583,7 +583,8 @@ function check(section, label, ok, extra) {
   // R6 碰撞箱（用户指令）：24 障碍大图被挡边必须产出不穿模路径（独立提取脚本）
   {
     const run = spawnSync(process.execPath, [join(root, 'scripts', 'verify-collision.mjs')], { encoding: 'utf8', cwd: root })
-    check(section, '大图被挡边不穿模（走廊折线/外推曲线）', run.status === 0, ((run.stdout ?? '') + (run.stderr ?? '')).slice(0, 120))
+    check(section, 'engine 提取锚点 keyOf(p) 存在（外层点键，勿当重复删除——与网格内 keyOf(x,y) 不同作用域）', readFileSync(join(root, 'src', 'client', '05-engine.js'), 'utf8').includes('const keyOf = (p) =>'))
+  check(section, '大图被挡边不穿模（走廊折线/外推曲线）', run.status === 0, ((run.stdout ?? '') + (run.stderr ?? '')).slice(0, 120))
   }    const src = readFileSync(join(root, 'scripts', 'client-shards.mjs'), 'utf8')
     return src.includes("text.replace(/\\r\\n/g, '\\n')") && src.includes("split") === false ? false : src.includes("replace(/\\r\\n/g, '\\n')")
   })())
