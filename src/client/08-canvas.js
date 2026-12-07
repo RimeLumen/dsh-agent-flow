@@ -1606,9 +1606,6 @@
       // R2.3 失效粒度：缓存 key 从「current 引用」改为「边的结构签名」——
       // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。
       // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
-      // R2.3 失效粒度：缓存 key 从「current 引用」改为「边的结构签名」——
-      // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。
-      // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
       // H2 性能修复：移除 current?.nodes.length 项——增删节点会让未变几何的边缓存全失效（伪失效）。
       const routeKey = (edge, fromRect, toRect, oA, oB) => [
         edge.id, edge.fromSide ?? 'right', edge.toSide ?? 'left',

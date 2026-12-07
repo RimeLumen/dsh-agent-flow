@@ -692,6 +692,25 @@ function check(section, label, ok, extra) {
   check(section, '无超长注释行（>2000 字符，节被吞的特征）', longLines.length === 0, longLines.length + ' 行')
 }
 
+// ── 21. DICT 完整性（H4 缺键致 UI 显示 undefined 的防复归）──
+{
+  const section = 'i18n-guard'
+  const dictSrc = readFileSync(join(root, 'src', 'client', '02-dict.js'), 'utf8')
+  const zhBlock = dictSrc.slice(dictSrc.indexOf('zh: {'), dictSrc.indexOf('en: {'))
+  const enBlock = dictSrc.slice(dictSrc.indexOf('en: {'))
+  const zhKeys = new Set([...zhBlock.matchAll(/^\s+([A-Za-z][A-Za-z0-9]*):/gm)].map((m) => m[1]))
+  const enKeys = new Set([...enBlock.matchAll(/^\s+([A-Za-z][A-Za-z0-9]*):/gm)].map((m) => m[1]))
+  // 收集全部 shard 的 t.* 引用（排除动态 layout_* 与 DICT 自身定义文件）
+  const shards = ['03-api', '05-engine', '06-shell', '07-panels', '08-canvas', '09-entry']
+    .map((f) => readFileSync(join(root, 'src', 'client', f + '.js'), 'utf8')).join(String.fromCharCode(10))
+  const refs = [...shards.matchAll(/t\.([A-Za-z][A-Za-z0-9]*)/g)].map((m) => m[1])
+  const missingZh = [...new Set(refs)].filter((k) => !zhKeys.has(k) && !k.startsWith('layout_'))
+  check(section, 'DICT.zh 覆盖全部 t.* 引用', missingZh.length === 0, missingZh.length ? '缺: ' + missingZh.join(',') : refs.length + ' refs')
+  // 双语对称
+  const onlyZh = [...zhKeys].filter((k) => !enKeys.has(k))
+  check(section, 'DICT 双语 key 对称', onlyZh.length === 0, onlyZh.length ? '仅 zh: ' + onlyZh.join(',') : zhKeys.size + ' keys')
+}
+
 // ── 汇总 ──
 const bySection = new Map()
 for (const r of results) {

@@ -400,6 +400,7 @@ window.__ModuleLoader__.load({
         nodeKind: 'Type',
         dependsOn: 'Depends on',
         subworks: 'Subtasks',
+        devPanels: 'Dev panels',
         statusRunning: 'running',
         statusOk: 'done',
         statusFail: 'failed',
@@ -5329,9 +5330,6 @@ window.__ModuleLoader__.load({
           return next
         })
       }, [current, zoom])
-      // R2.3 失效粒度：缓存 key 从「current 引用」改为「边的结构签名」——
-      // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。
-      // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
       // R2.3 失效粒度：缓存 key 从「current 引用」改为「边的结构签名」——
       // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。
       // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。

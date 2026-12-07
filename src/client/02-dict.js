@@ -388,6 +388,7 @@
         nodeKind: 'Type',
         dependsOn: 'Depends on',
         subworks: 'Subtasks',
+        devPanels: 'Dev panels',
         statusRunning: 'running',
         statusOk: 'done',
         statusFail: 'failed',
