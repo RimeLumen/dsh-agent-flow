@@ -79,27 +79,42 @@ export function composePrompt(workflow, options = {}) {
     const start = nodes.find((node) => node.id === workflow.entry) ?? nodes.find((node) => incoming.get(node.id) === 0) ?? nodes[0]
     const seen = new Set()
     const queue = [start.id]
+    const adj = new Map()
+    for (const edge of edges) {
+      if (!adj.has(edge.from)) adj.set(edge.from, [])
+      adj.get(edge.from).push(edge.to)
+    }
     order = []
     while (queue.length > 0) {
       const id = queue.shift()
       if (seen.has(id) || !byId.has(id)) continue
       seen.add(id)
       order.push(id)
-      for (const edge of edges) if (edge.from === id) queue.push(edge.to)
+      // H4①：邻接表（原 BFS 内 for edges = O(V×E)）
+      for (const next of adj.get(id) ?? []) queue.push(next)
     }
     for (const node of nodes) if (!seen.has(node.id)) order.push(node.id)
   }
 
+  const byTitle = new Map(nodes.map((node) => [node.title, node]))
   // 并行识别：同一阶段内，前驱集合完全相同的节点互为并行（结构性判断，不依赖额外字段）
   const predsOf = new Map()
+  // H4②：单遍建 predsOf（原每节点 filter 全边 = O(N×E)；保留 sort().join 值语义）
+  const predsRaw = new Map()
+  for (const edge of edges) {
+    if (!predsRaw.has(edge.to)) predsRaw.set(edge.to, [])
+    predsRaw.get(edge.to).push(edge.from)
+  }
   for (const node of nodes) {
-    predsOf.set(node.id, edges.filter((edge) => edge.to === node.id).map((edge) => edge.from).sort().join(','))
+    predsOf.set(node.id, (predsRaw.get(node.id) ?? []).slice().sort().join(','))
   }
   const parallelIds = new Set()
   const groups = new Map()
   // 注意：必须遍历全部节点而不是 order——支线节点不在主干里，漏掉它们会
   // 让"同一前驱的两个后继"（真正的并行）识别不出来。
-  const stableOrder = [...order, ...nodes.filter((node) => !order.includes(node.id)).map((node) => node.id)]
+    // H4③：order 索引集（原 filter 内 includes = O(N²)）
+  const orderSet = new Set(order)
+  const stableOrder = [...order, ...nodes.filter((node) => !orderSet.has(node.id)).map((node) => node.id)]
   for (const id of stableOrder) {
     const key = `${byId.get(id)?.phaseId ?? ''}|${predsOf.get(id) ?? ''}|${byId.get(id)?.kind === 'phase' ? 'p' : 'n'}`
     if (!groups.has(key)) groups.set(key, [])
@@ -120,6 +135,7 @@ export function composePrompt(workflow, options = {}) {
     if (!buckets.has(key)) buckets.set(key, [])
     buckets.get(key).push(node)
   }
+  const orderIndex = new Map(order.map((id, i) => [id, i]))
   // 无阶段归属的节点若存在，作为独立一节放在最前
   const orderedKeys = []
   if (buckets.has('')) orderedKeys.push('')
@@ -139,10 +155,11 @@ export function composePrompt(workflow, options = {}) {
   for (const key of orderedKeys) {
     const members = (buckets.get(key) ?? [])
       .slice()
+      // H4④：order 位置索引（原比较器 indexOf = O(N log N × N)）
       .sort((a, b) => {
-        const ia = order.indexOf(a.id)
-        const ib = order.indexOf(b.id)
-        return (ia < 0 ? Number.MAX_SAFE_INTEGER : ia) - (ib < 0 ? Number.MAX_SAFE_INTEGER : ib)
+        const ia = orderIndex.get(a.id) ?? Number.MAX_SAFE_INTEGER
+        const ib = orderIndex.get(b.id) ?? Number.MAX_SAFE_INTEGER
+        return ia - ib
       })
     if (members.length === 0) continue
     const phaseNode = key !== '' ? byId.get(key) : null
@@ -158,7 +175,7 @@ export function composePrompt(workflow, options = {}) {
       // 显式依赖：被本节点依赖、且不在同一阶段内的节点，单列说明
       const relies = Array.isArray(node.reliesOn) ? node.reliesOn : []
       const external = relies
-        .map((ref) => byId.get(ref) ?? nodes.find((candidate) => candidate.title === ref))
+        .map((ref) => byId.get(ref) ?? byTitle.get(ref))
         .filter((dep) => dep && (dep.phaseId ?? '') !== (node.phaseId ?? ''))
         .map((dep) => dep.title)
       if (external.length > 0) linesOut.push(`  - 依赖：${external.join('、')} 已完成`)
