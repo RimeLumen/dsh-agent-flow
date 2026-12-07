@@ -607,6 +607,12 @@ function check(section, label, ok, extra) {
   const shell = readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')
   check(section, 'main slot 已切 Slot', entry.includes("h(CanvasTabSlot, { ctx })))))"))
   check(section, '悬浮层内层已切 Slot', shell.includes('h(CanvasTabSlot, { ctx, sessionId: ui.sessionId })'))
+  // D1 SafeRender 自愈 + 全覆盖
+  check(section, 'SafeRender resetKey 自愈', shell.includes("prevProps.resetKey !== this.props.resetKey && this.state.error") && shell.includes('autoLeft: 2'))
+  const srUses = (entry.match(/SafeRender, \{ resetKey/g) || []).length
+  check(section, 'SafeRender resetKey 全覆盖（≥5 处）', srUses >= 5, srUses + ' 处')
+  check(section, 'HeaderButton 已包边界', entry.includes("h(SafeRender, { resetKey: 'header:'"))
+  check(section, 'SettingsSection 已包边界', entry.includes("h(SafeRender, { resetKey: 'settings' }"))
   check(section, '全库无裸 h(CanvasTab, 渲染', !/[^k]h\(CanvasTab, \{/.test(entry) && !/[^k]h\(CanvasTab, \{/.test(shell))
 }
 

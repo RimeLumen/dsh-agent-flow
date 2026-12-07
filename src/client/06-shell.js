@@ -246,10 +246,14 @@
       }, title ? h('title', null, title) : null, h('path', { d }))
     }
 
+    // D1 健壮性补强（架构审计 A1）：错误边界自愈——
+    // ① resetKey 变化（换会话/换挂载点）时自动清除错误重新挂载，错误不再「粘住」
+    // ② 同一错误签名自动恢复最多 2 次（卸载重挂 = 全新状态），之后保留降级卡
+    // ③ 降级卡保留错误文案 + 手动重试 + 恢复状态提示，不白屏
     class SafeRender extends React.Component {
       constructor(props) {
         super(props)
-        this.state = { error: null }
+        this.state = { error: null, seen: {}, autoLeft: 2 }
       }
 
       static getDerivedStateFromError(error) {
@@ -263,14 +267,32 @@
         }
       }
 
+      componentDidUpdate(prevProps) {
+        // A1 自愈①：挂载身份变化即清错重来（会话切换/挂载点更换）
+        if (prevProps.resetKey !== this.props.resetKey && this.state.error) {
+          this.setState({ error: null })
+        }
+      }
+
       render() {
         if (this.state.error) {
           const message = String((this.state.error && this.state.error.message) || this.state.error)
+          const signature = message.slice(0, 120)
+          const seen = this.state.seen[signature] ?? 0
+          // A1 自愈②：同签名 ≤2 次自动恢复（延迟 setState 避开渲染期告警）
+          if (seen < this.state.autoLeft && !this.state.seen[signature]) {
+            setTimeout(() => {
+              this.setState((prev) => ({
+                seen: { ...prev.seen, [signature]: (prev.seen[signature] ?? 0) + 1 },
+                error: null,
+              }))
+            }, 0)
+          }
           return h('div', { className: 'daf-scope', style: { padding: 10, display: 'flex', flexDirection: 'column', gap: 6 } },
             h(StyleTag, { css: BASE_CSS }),
             h('div', { className: 'daf-error' }, `Agent Flow 渲染失败：${message}`),
             h('div', { className: 'daf-muted' }, '按 F12 打开控制台可看到完整堆栈；这是插件的渲染缺陷，不是宿主的问题。'),
-            h('div', { className: 'daf-muted' }, '可以先点下面的按钮重试，或刷新页面。'),
+            h('div', { className: 'daf-muted' }, seen >= this.state.autoLeft ? '自动恢复次数已用尽，请手动重试或刷新页面。' : '正在尝试自动恢复…'),
             h(Btn, { onClick: () => this.setState({ error: null }) }, '重试'))
         }
         return this.props.children

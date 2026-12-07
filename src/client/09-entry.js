@@ -221,7 +221,7 @@
         id: 'agent-flow-injector',
         order: 50,
         label: () => 'Agent Flow',
-      }, (slotProps) => h(SafeRender, null, h(InjectorBarSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
+      }, (slotProps) => h(SafeRender, { resetKey: 'ib:' + (slotProps?.sessionId ?? '') }, h(InjectorBarSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.session?.workspaceId }))))
       disposers.push(disposeInjector)
 
       const disposeSettings = ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -229,7 +229,7 @@
         id: 'agent-flow',
         order: 60,
         label: () => dictFor(ctx).settingsTitle,
-      }, () => h(SettingsSection, { ctx })))
+      }, () => h(SafeRender, { resetKey: 'settings' }, h(SettingsSection, { ctx }))))
       disposers.push(disposeSettings)
 
       const reportMount = (mode, detail) => {
@@ -269,7 +269,7 @@
             name: 'sidebar.right.pane.tab',
             key: TAB_ID,
             inject: (sessionId) => ({ sessionId }),
-          }, (slotProps) => h(SafeRender, null, h(CanvasTabSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
+          }, (slotProps) => h(SafeRender, { resetKey: 'canvas:' + (slotProps?.sessionId ?? '') }, h(CanvasTabSlot, { ctx, sessionId: slotProps?.sessionId, workspaceId: slotProps?.workspaceId })))))
           local.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
             name: 'sidebar.right.pane.tab.title',
             key: TAB_ID,
@@ -302,7 +302,7 @@
         id: 'agent-flow-open',
         order: 40,
         label: () => dictFor(ctx).openCanvas,
-      }, (slotProps) => h(HeaderButton, { ctx, sessionId: slotProps?.sessionId })))
+      }, (slotProps) => h(SafeRender, { resetKey: 'header:' + (slotProps?.sessionId ?? '') }, h(HeaderButton, { ctx, sessionId: slotProps?.sessionId }))))
       disposers.push(disposeHeader)
 
       const disposeOverlay = ctx.slots.inject('shell.overlay', () => ctx.slots.register({
@@ -310,7 +310,7 @@
         id: 'agent-flow-float',
         order: 40,
         label: () => dictFor(ctx).openCanvas,
-      }, () => h(SafeRender, null, h(FloatingCanvas, { ctx }))))
+      }, () => h(SafeRender, { resetKey: 'float' }, h(FloatingCanvas, { ctx }))))
       disposers.push(disposeOverlay)
 
       const disposePanelEntry = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
@@ -326,7 +326,7 @@
       const disposeMainPanel = ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main',
         key: 'agent-flow',
-      }, () => h(SafeRender, null, h('div', { className: 'daf-scope', style: { height: '100%', minHeight: 0 } },
+      }, () => h(SafeRender, { resetKey: 'main' }, h('div', { className: 'daf-scope', style: { height: '100%', minHeight: 0 } },
         h(CanvasTabSlot, { ctx })))))
       disposers.push(disposeMainPanel)
 
