@@ -97,5 +97,3 @@ export function registerRoutes(deps) {
   return { disposer, refreshCatalog }
 }
 
-export { RunRegistry } from '../flow/scheduler.js'
-export { MAX_JSON_BODY_BYTES } from './http.js'

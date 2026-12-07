@@ -36,6 +36,16 @@ export const ERROR_CODES = Object.freeze({
   INTERNAL: 'INTERNAL',
 
   EXPERIENCE_FULL: 'EXPERIENCE_FULL',
+  // M8 补登：handlers/scheduler 实际抛出但未登记的 9 个 code（原 kindFromError 兜底 runtime）
+  NO_INJECT: 'NO_INJECT',
+  NO_PROFILE: 'NO_PROFILE',
+  NO_FOLLOWUP: 'NO_FOLLOWUP',
+  NO_TOOLS: 'NO_TOOLS',
+  NO_BRANCH: 'NO_BRANCH',
+  BAD_UNTIL: 'BAD_UNTIL',
+  GROUP_DEPTH: 'GROUP_DEPTH',
+  NO_SUBFLOW_RUNNER: 'NO_SUBFLOW_RUNNER',
+  SUBAGENT_FAILED: 'SUBAGENT_FAILED',
 })
 
 export class FlowError extends Error {
@@ -85,6 +95,16 @@ const CODE_KINDS = Object.freeze({
   LOOP_ABORTED: 'runtime',
   SUBFLOW_DEPTH: 'validation',
   INTERNAL: 'internal',
+  // M8 补登分类
+  NO_INJECT: 'runtime',
+  NO_FOLLOWUP: 'runtime',
+  NO_TOOLS: 'internal',
+  NO_SUBFLOW_RUNNER: 'internal',
+  NO_PROFILE: 'validation',
+  NO_BRANCH: 'validation',
+  BAD_UNTIL: 'validation',
+  GROUP_DEPTH: 'validation',
+  SUBAGENT_FAILED: 'runtime',
 })
 
 function kindFromError(error) {

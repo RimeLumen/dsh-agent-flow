@@ -116,7 +116,6 @@ export class Store {
     this._readyDeferred = null
     this._resolveReady = null
 
-    this._listeners = new Set()
 
     this.catalogCache = null
   }
@@ -143,7 +142,6 @@ export class Store {
       this._resolveReady(true)
       this._resolveReady = null
     }
-    this.emit()
     return this.state
   }
 
@@ -188,7 +186,6 @@ export class Store {
     const result = fn(this.state)
     this.state.updatedAt = new Date().toISOString()
     this.scheduleFlush()
-    this.emit()
     return result
   }
 
@@ -222,19 +219,6 @@ export class Store {
     }
   }
 
-  subscribe(listener) {
-    this._listeners.add(listener)
-    return () => this._listeners.delete(listener)
-  }
-
-  emit() {
-    for (const listener of [...this._listeners]) {
-      try {
-        listener()
-      } catch {
-      }
-    }
-  }
 
   describe() {
     return {
