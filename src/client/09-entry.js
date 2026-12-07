@@ -327,7 +327,7 @@
         name: 'main',
         key: 'agent-flow',
       }, () => h(SafeRender, null, h('div', { className: 'daf-scope', style: { height: '100%', minHeight: 0 } },
-        h(CanvasTab, { ctx })))))
+        h(CanvasTabSlot, { ctx })))))
       disposers.push(disposeMainPanel)
 
       return () => {

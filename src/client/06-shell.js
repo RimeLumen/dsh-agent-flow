@@ -68,7 +68,7 @@
           },
             h('strong', { style: { flex: 1 } }, dictFor(ctx).openCanvas),
             h(Btn, { onClick: () => uiState.set({ overlayOpen: false }) }, '✕')),
-          h('div', { className: 'daf-float-body' }, h(CanvasTab, { ctx, sessionId: ui.sessionId }))))
+          h('div', { className: 'daf-float-body' }, h(CanvasTabSlot, { ctx, sessionId: ui.sessionId }))))
     }
 
     function openCanvas(ctx, sessionId) {

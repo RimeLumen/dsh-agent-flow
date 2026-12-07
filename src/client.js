@@ -2313,7 +2313,7 @@ window.__ModuleLoader__.load({
           },
             h('strong', { style: { flex: 1 } }, dictFor(ctx).openCanvas),
             h(Btn, { onClick: () => uiState.set({ overlayOpen: false }) }, '✕')),
-          h('div', { className: 'daf-float-body' }, h(CanvasTab, { ctx, sessionId: ui.sessionId }))))
+          h('div', { className: 'daf-float-body' }, h(CanvasTabSlot, { ctx, sessionId: ui.sessionId }))))
     }
 
     function openCanvas(ctx, sessionId) {
@@ -6487,7 +6487,7 @@ window.__ModuleLoader__.load({
         name: 'main',
         key: 'agent-flow',
       }, () => h(SafeRender, null, h('div', { className: 'daf-scope', style: { height: '100%', minHeight: 0 } },
-        h(CanvasTab, { ctx })))))
+        h(CanvasTabSlot, { ctx })))))
       disposers.push(disposeMainPanel)
 
       return () => {

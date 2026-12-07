@@ -604,6 +604,10 @@ function check(section, label, ok, extra) {
   check(section, '注入器用法已切 Slot', entry.includes('h(InjectorBarSlot, {'))
   check(section, 'CanvasTabTitle memo 边界', /const CanvasTabTitleMemo = memo\(CanvasTabTitle, \(prev, next\) => langOf\(prev\.ctx\) === langOf\(next\.ctx\)\)/.test(readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')))
   check(section, '标题用法已切 Memo', entry.includes('h(CanvasTabTitleMemo,'))
+  const shell = readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')
+  check(section, 'main slot 已切 Slot', entry.includes("h(CanvasTabSlot, { ctx })))))"))
+  check(section, '悬浮层内层已切 Slot', shell.includes('h(CanvasTabSlot, { ctx, sessionId: ui.sessionId })'))
+  check(section, '全库无裸 h(CanvasTab, 渲染', !/[^k]h\(CanvasTab, \{/.test(entry) && !/[^k]h\(CanvasTab, \{/.test(shell))
 }
 
 // ── 汇总 ──
