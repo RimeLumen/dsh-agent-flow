@@ -1,6 +1,6 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
 import { ERROR_CODES, FlowError } from './errors.js'
-import { NODE_KINDS, normalizeWorkflow, missingReliesOnRefs } from './flow/model.js'
+import { NODE_KINDS, normalizeWorkflow, missingReliesOnRefs, clonePlain } from './flow/model.js'
 
 export const PLAN_STATUS = Object.freeze({
   IDLE: 'idle',
@@ -261,7 +261,7 @@ export function createPlanManager(deps) {
       for (const raw of built.workflow.nodes) {
         const nextId = idMap.get(raw.id)
         live.nodes.push({
-          ...JSON.parse(JSON.stringify(raw)),
+          ...clonePlain(raw),
           id: nextId,
           sessionId: undefined,
           // 入口节点挂 reliesOn 衔接父级末节点 → 拓扑深度上 sub 单元整体晚于 main
@@ -272,7 +272,7 @@ export function createPlanManager(deps) {
         const from = idMap.get(raw.from)
         const to = idMap.get(raw.to)
         if (!from || !to) continue
-        live.edges.push({ ...JSON.parse(JSON.stringify(raw)), id: `e_${from}_${to}`, from, to })
+        live.edges.push({ ...clonePlain(raw), id: `e_${from}_${to}`, from, to })
       }
       // 3) 衔接边：父级末节点 → sub 入口
       const subEntry = idMap.get(built.workflow.entry)

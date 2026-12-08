@@ -4,7 +4,7 @@
 // 天然避免节点叠加，多会话来源一眼可分。
 // 列与列之间按选择顺序串行衔接（前一列出口 → 后一列入口），parallel 模式则各列独立。
 // lanes 元数据驱动客户端背景带渲染（laneBandsView），needsLayout 触发客户端自动布局兜底。
-import { normalizeWorkflow } from './model.js'
+import { normalizeWorkflow, clonePlain } from './model.js'
 
 const MAX_MERGE_SOURCES = 12
 const BAND_GAP = 200 // 泳道列间距（水平方向，容纳跨列衔接边与泳道背景带 padding）
@@ -64,7 +64,7 @@ export function mergeWorkflows(sources, context = {}) {
       if (!raw || typeof raw !== 'object' || raw.kind === 'phase') continue
       const nextId = makeId()
       idMap.set(raw.id, nextId)
-      const clone = { ...JSON.parse(JSON.stringify(raw)), id: nextId, phaseId: undefined }
+      const clone = { ...clonePlain(raw), id: nextId, phaseId: undefined }
       clone.pos = {
         x: (Number(raw.pos?.x) || 0) - minX + bandLeft,
         y: (Number(raw.pos?.y) || 0) - minY + 80,

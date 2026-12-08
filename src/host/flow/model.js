@@ -308,6 +308,20 @@ export function edgesFromPort(workflow, nodeId, port) {
   return workflow.edges.filter((edge) => edge.from === nodeId && edge.fromPort === port)
 }
 
+// M2：结构化克隆单一实现——替代热路径的 JSON.parse(JSON.stringify)
+// （plan 追加/merge 克隆/inherit/duplicate 每节点一次全量序列化+反序列化）。
+// 语义与 JSON 往返一致（纯 JSON 数据：字符串/数字/布尔/数组/普通对象）。
+export function clonePlain(value) {
+  if (Array.isArray(value)) return value.map((item) => clonePlain(item))
+  if (value !== null && typeof value === 'object') {
+    const out = {}
+    for (const [key, item] of Object.entries(value)) {
+      out[key] = item !== null && typeof item === 'object' ? clonePlain(item) : item
+    }
+    return out
+  }
+  return value
+}
 // M1：reliesOn 引用校验单一实现——plan.js checkReliesOn 与 validateWorkflow
 // 此前各有一份 titleIds 构建 + 引用核对循环（仅文案不同）。
 export function missingReliesOnRefs(workflow) {

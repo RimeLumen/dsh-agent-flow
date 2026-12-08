@@ -13,7 +13,7 @@ import {
   resolveEffective,
 } from './selection.js'
 import { RunRegistry } from './flow/scheduler.js'
-import { createEmptyWorkflow, normalizeWorkflow } from './flow/model.js'
+import { createEmptyWorkflow, normalizeWorkflow, clonePlain } from './flow/model.js'
 import { createPlanManager, phasesToWorkflow } from './plan.js'
 import { decomposePrompt } from './decompose.js'
 import { topologyHash } from './experience.js'
@@ -184,7 +184,7 @@ export async function apply(ctx, config) {
       if (!parent) return
       const makeId = () => `n_${Math.random().toString(36).slice(2, 8)}`
       const workflow = normalizeWorkflow({
-        ...JSON.parse(JSON.stringify(parent)),
+        ...clonePlain(parent),
         id: `wf_${Math.random().toString(36).slice(2, 10)}`,
         sessionId,
         origin: 'inherit',

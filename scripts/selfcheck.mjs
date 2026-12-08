@@ -563,7 +563,8 @@ function check(section, label, ok, extra) {
   const sto = readFileSync(join(hostDir, 'store.js'), 'utf8')
   const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
   const planRoute = readFileSync(join(hostDir, 'routes', 'plan.js'), 'utf8')
-  check(section, 'normalizeWorkflow 已导入（子代理继承复活）', idx.includes("import { createEmptyWorkflow, normalizeWorkflow } from './flow/model.js'"))
+  // M2 后断言改为模式口径（import 行已含 clonePlain——不再绑死精确字符串）
+  check(section, 'normalizeWorkflow 已导入（子代理继承复活）', /import \{[^}]*normalizeWorkflow[^}]*\} from '\.\/flow\/model\.js'/.test(idx))
   check(section, 'exit 钩子无 require（ESM 兼容）', !/= require\(/.test(sto) && sto.includes("import { mkdirSync, renameSync, writeFileSync } from 'node:fs'"))
   const r1Tools = readFileSync(join(hostDir, 'flow-tools.js'), 'utf8')
   check(section, '四工具统一 disposers 回收', (r1Tools.match(/disposers\.push\(dispose/g) ?? []).length >= 4 && r1Tools.includes('return disposeAll'))
