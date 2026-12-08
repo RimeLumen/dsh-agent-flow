@@ -380,7 +380,13 @@ export async function apply(ctx, config) {
   })
 
   // H2 注：store.load() 已在 apply 开头 await——此处只做加载后初始化
-  ;(async () => {
+  // H2 注：store.load() 已在 apply 开头 await——此处只做加载后初始化。
+  // 413 崩点修复：原 (async () => {...})() 火发不管 + 尾部 .catch 链——Cordis
+  // Fiber._reload 复用 apply 时该迟到 Promise 链炸出 "(intermediate value).catch is
+  // not a function"，且日志停在「工具已注册」造成路由 OK 的假象。改为显式 async
+  // 初始化函数：同步路径零 await、异步路径自行兜底，apply 主体同步返回。
+  const initialize = async () => {
+    try {
       if (!store.state.prefsLocked) {
         store.state.prefs = {
           ...DEFAULT_PREFS,
@@ -393,22 +399,25 @@ export async function apply(ctx, config) {
       }
       if (store.loadError) log(`state load error: ${store.loadError}`)
       for (const note of store.loadNotes) log(`state: ${note}`)
-      log(`state loaded from ${store.file} (${store.state.profiles.length} profiles, ${store.state.workflows.length} flows)`)
+      log(`state loaded from ${store.file} (${store.state.profiles.length} profiles, ${store.state.workflows.length} workflows)`)
       // 启动并行（性能审计 S-A）：目录构建与逐会话恢复互不依赖，串行会让
       // 大目录场景的会话恢复被线性拖后。allSettled 保证互不影响，失败各自留痕。
       // registerPlanFirst 必须同步先行（计划协议注册先于恢复）。
       const agents = ctx.get('agents')
       const reapplyTasks = agents && typeof agents.list === 'function'
         ? agents.list().map((agent) => {
-          registerPlanFirst(agent)
-          return lifecycle.reapply(agent.id)
-            .catch((error) => log(`reapply failed for ${agent.id}: ${error instanceof Error ? error.message : String(error)}`))
-        })
+            registerPlanFirst(agent)
+            return lifecycle.reapply(agent.id)
+              .catch((error) => log(`reapply failed for ${agent.id}: ${error instanceof Error ? error.message : String(error)}`))
+          })
         : []
       await Promise.allSettled([
         refresh().catch((error) => log(`initial catalog refresh failed: ${error instanceof Error ? error.message : String(error)}`)),
         ...reapplyTasks,
       ])
-    })
-    .catch((error) => log(`state load failed: ${error instanceof Error ? error.message : String(error)}`))
+    } catch (error) {
+      log(`state init failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  void initialize()
 }
