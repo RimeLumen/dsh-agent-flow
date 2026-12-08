@@ -80,7 +80,14 @@ export async function apply(ctx, config) {
   // 此前 void store.load() 与 ctx.on 并行，agent/created、inbox/inserted、
   // selection onCreated 都可能读到空 state（假阴性「还没有画布」）。
   // 就绪门此前只加在路由与工具 execute，事件侧裸奔。
-  await store.load()
+  // H2 加固（真机全 API 404 诊断）：apply 是 async——await 之后的抛错会被 Cordis
+  // 静默吞掉（无日志、路由永不注册、无从诊断）。store.load 自身有兜底，但包 try/catch
+  // 显式记录，绝不静默杀死 apply 后半段（路由注册）。
+  try {
+    await store.load()
+  } catch (error) {
+    log(`state load failed (continuing with empty state): ${error instanceof Error ? error.message : String(error)}`)
+  }
   const registry = new RunRegistry()
 
   const errors = createErrorSink({ dir: join(store.dir, 'errors') })
@@ -334,6 +341,8 @@ export async function apply(ctx, config) {
   })
 
   ctx.inject(['webServer'], (injected) => {
+    // 诊断（真机全 API 404 分诊）：打印 injected 的实际形态——注册失败 vs 回调未执行一屏可判
+    log(`webServer inject fired; keys: ${Object.keys(injected ?? {}).join(',') || '(none)'}`)
     const routes = registerRoutes({
       ctx: injected,
       store,
