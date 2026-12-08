@@ -1,11 +1,14 @@
-// 任务生命周期八例验证（任务管理重构 Task 1；修复轮 1 扩充断言，仍保持八例编号不
-// 新增 case——Task 2/3/4 已预留 case9/10/11，避免撞车）：createTaskManager 的契约测试。
-// 内存 store stub（{ state: { tasks: [] }, mutate }）自足运行；真实 Store 的用例由
-// Task 2 另轨（progress.md pre-flight：case5 保留 stub、case9 用真 Store，双轨）。
+// 任务生命周期九例验证（Task 1 八例 + Task 2 case9 真实 Store 轨；Task 3/4 已预留在
+// case10/11，避免撞车）：createTaskManager 的契约测试。
+// 内存 store stub（{ state: { tasks: [] }, mutate }）自足运行（case1-8）；case9 走
+// 真实 Store（progress.md pre-flight：case5 保留 stub、case9 用真 Store，双轨）。
 // store.mutate 是异步的（真实 Store 同语义），故所有任务操作统一 await。
-// 退出码 0 = 8/8 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 5 的
+// 退出码 0 = 9/9 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 5 的
 // selfcheck task-lifecycle 守护段与 Task 9 的提交链引用它；自身不注册进 selfcheck）。
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // TDD 红态：src/host/task.js 不存在时动态导入失败 → createTaskManager 不是函数，
 // 汇总报「createTaskManager is not a function」后退出 1（与 brief Step 2 预期一致）。
@@ -280,6 +283,112 @@ await case_('case8 history 滑窗', async () => {
   // 落盘通路：JSON 往返（序列化写盘 → 读回）后 nodeStatus 仍在。
   const persisted = JSON.parse(JSON.stringify({ history: published.task.history }))
   assert.deepEqual(persisted.history[persisted.history.length - 1].nodeStatus, { n_review: 'done' })
+})
+
+// case9 真实 Store 迁移 + taskMaxRounds pref（Task 2）：progress.md pre-flight 双轨的
+// 真 Store 轨。new Store()+load() 后 state.tasks===[]、SCHEMA_VERSION 递增（红态：
+// tasks 为 undefined）；旧 8 键 state.json（无 tasks）迁移后 8 键原值不动、tasks
+// 补齐 []、prefs 仅增 taskMaxRounds=50；TaskManager 经真实 Store 落盘→重载，
+// reloadFromStore 降级（active→disarmed、runRef.status='unknown'）——与 case5 的
+// stub 轨互为对照；clampPref('taskMaxRounds', ...) 覆盖 [1,500] 钳制（默认 50）。
+// 临时目录一律置于 OS tmpdir 并在 finally 清理（仓库内不落 scripts/tmp-*.mjs）。
+await case_('case9 真实 Store 迁移 + taskMaxRounds pref', async () => {
+  const { Store, SCHEMA_VERSION, DEFAULT_PREFS, clampPref } = await import('../src/host/store.js')
+  // 9a 空目录首启：tasks 迁移初始化为 []；schemaVersion 递增（Task 2 落 v+1）
+  const dirA = mkdtempSync(join(tmpdir(), 'agent-flow-case9a-'))
+  try {
+    const stateA = await new Store({ dir: dirA }).load()
+    assert.ok(
+      Array.isArray(stateA.tasks),
+      `state.tasks 应为数组，实际 ${stateA.tasks === undefined ? 'undefined' : typeof stateA.tasks}`,
+    )
+    assert.equal(stateA.tasks.length, 0, '首启 tasks 应为 []')
+    assert.equal(stateA.schemaVersion, SCHEMA_VERSION, 'state.schemaVersion 应等于 SCHEMA_VERSION')
+    assert.ok(SCHEMA_VERSION >= 2, `SCHEMA_VERSION 应较 Task 1 前递增，实际 ${SCHEMA_VERSION}`)
+
+    // 9b 旧 8 键 state.json（schemaVersion:1，无 tasks）向后兼容迁移：
+    // workflows/profiles/groups/experiences/prefs/prefsLocked/schemaVersion/updatedAt 不动，
+    // tasks 补齐 []，prefs 仅增 taskMaxRounds 默认值。
+    const dirB = mkdtempSync(join(tmpdir(), 'agent-flow-case9b-'))
+    try {
+      const legacy = {
+        schemaVersion: 1,
+        profiles: [{ id: 'p1', name: '旧档案' }],
+        workflows: [{ id: 'w1', name: '旧流', nodes: [], edges: [] }],
+        groups: [{ id: 'g1', name: '旧组' }],
+        experiences: [{ id: 'e1', title: '旧经验' }],
+        prefs: {
+          mode: 'whitelist',
+          promptBudget: 4321,
+          lockoutGuard: false,
+          maxParallel: 5,
+          nodeTimeoutMs: 1234,
+          appendOutputToChat: true,
+          planTimeoutMs: 9999,
+          highContrast: true,
+          canvasZoom: 1.5,
+          showDevPanels: true,
+        },
+        prefsLocked: true,
+        updatedAt: '2026-12-08T00:00:00.000Z',
+      }
+      writeFileSync(join(dirB, 'state.json'), JSON.stringify(legacy), 'utf8')
+      const stateB = await new Store({ dir: dirB }).load()
+      assert.ok(Array.isArray(stateB.tasks) && stateB.tasks.length === 0, '旧 state.json 无 tasks 字段应补齐 []')
+      assert.equal(stateB.schemaVersion, SCHEMA_VERSION, '旧 state.json 应迁到当前 SCHEMA_VERSION')
+      assert.deepEqual(stateB.profiles, legacy.profiles, '既有 profiles 应原样保留')
+      assert.deepEqual(stateB.workflows, legacy.workflows, '既有 workflows 应原样保留')
+      assert.deepEqual(stateB.groups, legacy.groups, '既有 groups 应原样保留')
+      assert.deepEqual(stateB.experiences, legacy.experiences, '既有 experiences 应原样保留')
+      assert.equal(stateB.prefsLocked, true, '既有 prefsLocked 应原样保留')
+      assert.equal(stateB.updatedAt, legacy.updatedAt, '既有 updatedAt 应原样保留')
+      for (const [key, value] of Object.entries(legacy.prefs)) {
+        assert.equal(stateB.prefs[key], value, `既有 prefs.${key} 旧值应保留`)
+      }
+      assert.equal(DEFAULT_PREFS.taskMaxRounds, 50, 'DEFAULT_PREFS.taskMaxRounds 应为 50')
+      assert.equal(stateB.prefs.taskMaxRounds, 50, '旧 prefs 应补 taskMaxRounds 默认 50')
+
+      // 9c clampPref 覆盖 taskMaxRounds：范围 [1,500]
+      assert.equal(clampPref('taskMaxRounds', 0, 50), 1, '低于下限应钳到 1')
+      assert.equal(clampPref('taskMaxRounds', -7, 50), 1, '负值应钳到 1')
+      assert.equal(clampPref('taskMaxRounds', 501, 50), 500, '高于上限应钳到 500')
+      assert.equal(clampPref('taskMaxRounds', 99999, 50), 500, '远超上限应钳到 500')
+      assert.equal(clampPref('taskMaxRounds', 37.9, 50), 37, '合法值应 floor 原样通过')
+      assert.equal(clampPref('taskMaxRounds', '250', 50), 250, '数字字符串应可解析并钳制')
+      assert.equal(clampPref('taskMaxRounds', 'abc', 50), 50, '非数值应回退默认')
+      assert.equal(clampPref('taskMaxRounds', undefined, 50), 50, '缺省应回退默认')
+
+      // 9d 真实 Store 跑 TaskManager：mutate 落盘→flush→新 Store 重载→降级
+      // （case5 stub 轨的真实对照：tasks 数组随 state.json 往返且被迁移保留）
+      const dirD = mkdtempSync(join(tmpdir(), 'agent-flow-case9d-'))
+      try {
+        const storeD = new Store({ dir: dirD })
+        await storeD.load()
+        const tasksD = createTaskManager({ store: storeD, log: () => {} })
+        await tasksD.create('s9d', { objective: '真实 Store 落盘往返' })
+        await tasksD.publish('s9d', { objective: '真实 Store 落盘往返' })
+        await tasksD.attachRun('s9d', 'run_9d')
+        await storeD.flush()
+        const storeE = new Store({ dir: dirD })
+        await storeE.load()
+        assert.equal(storeE.state.tasks.length, 1, '重载后 tasks 应仍在')
+        assert.equal(storeE.state.tasks[0]?.objective, '真实 Store 落盘往返', '既有 tasks 应被迁移保留')
+        assert.equal(storeE.state.tasks[0]?.sessionId, 's9d', '既有 tasks 的 sessionId 应保留')
+        const tasksE = createTaskManager({ store: storeE, log: () => {} })
+        const reload = await tasksE.reloadFromStore()
+        assert.equal(reload.downgraded, 1, '真 Store 重载后 active→disarmed 应降级 1 条')
+        const view = tasksE.get('s9d')
+        assert.equal(view.phase, 'disarmed', '重载降级后 phase 应为 disarmed')
+        assert.equal(view.runRef.status, 'unknown', '降级同步清理 runRef（不留假执行态）')
+      } finally {
+        rmSync(dirD, { recursive: true, force: true })
+      }
+    } finally {
+      rmSync(dirB, { recursive: true, force: true })
+    }
+  } finally {
+    rmSync(dirA, { recursive: true, force: true })
+  }
 })
 
 const failed = results.filter((r) => !r.ok)

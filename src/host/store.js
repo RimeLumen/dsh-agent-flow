@@ -4,7 +4,9 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
-export const SCHEMA_VERSION = 1
+// 任务管理重构 Task 2：v1→v2 的唯一变更是新增 tasks 数组（Task 1 的 TaskManager
+// 持久化真源，每会话一条）。迁移只做「补齐+过滤」，旧 8 键业务数据一律原样保留。
+export const SCHEMA_VERSION = 2
 
 export const DEFAULT_PREFS = Object.freeze({
   mode: 'index',
@@ -15,6 +17,10 @@ export const DEFAULT_PREFS = Object.freeze({
   appendOutputToChat: false,
 
   planTimeoutMs: 120000,
+
+  // 任务管理（Task 2）：单任务最大轮次上限（task.js 的 maxRounds 缺省值；
+  // design §11 关键决策：默认 50，合法区间 [1, 500]）
+  taskMaxRounds: 50,
 
   highContrast: false,
 
@@ -30,6 +36,7 @@ const PREF_RANGES = Object.freeze({
   maxParallel: [1, 8],
   nodeTimeoutMs: [1000, 3600000],
   planTimeoutMs: [5000, 3600000],
+  taskMaxRounds: [1, 500],
 })
 
 export function clampPref(key, raw, fallback) {
@@ -49,6 +56,10 @@ function emptyState() {
     profiles: [],
     workflows: [],
     groups: [],
+
+    // 任务管理重构 Task 2：TaskManager 的持久化真源（store.state.tasks，每会话
+    // 一条）。空态与旧 state.json 迁移都从这里初始化；load 时除 ENOENT 外均不触碰。
+    tasks: [],
 
     experiences: [],
     prefs: { ...DEFAULT_PREFS },
@@ -94,6 +105,13 @@ function migrate(raw) {
   }
   if (Array.isArray(raw.groups)) {
     state.groups = raw.groups.filter((g) => g !== null && typeof g === 'object' && typeof g.id === 'string')
+  }
+  // v2 迁移：旧 state.json 无 tasks 字段 → 保持 emptyState 的 [] 补齐；
+  // 已有 tasks（v2 自己写的盘）→ 过滤保留健全条目。过滤口径与 task.js 的
+  // findTask（按 sessionId 定位）对齐：缺 id/sessionId 的条目取不出也写不回，
+  // 属于坏数据，丢弃比留着一个永远匹配不上的幽灵任务安全。
+  if (Array.isArray(raw.tasks)) {
+    state.tasks = raw.tasks.filter((t) => t !== null && typeof t === 'object' && typeof t.id === 'string' && typeof t.sessionId === 'string')
   }
   if (raw.prefs !== null && typeof raw.prefs === 'object') {
     for (const [key, fallback] of Object.entries(DEFAULT_PREFS)) {
