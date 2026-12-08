@@ -725,6 +725,36 @@ function check(section, label, ok, extra) {
   check(section, 'CanvasTab 无残留内联 ?? run.nodes 三段链', !/const statusOf = \(id\) => nodeStatusMap\[id\]/.test(canvas))
 }
 
+// ── 23. 作用域守护（真机 topLevelNodes is not defined 事故的防线）──
+// 背景：拆分 step2 脚本把新函数插在 function 声明行之后，导致 laneRankOf/childrenByParentOf
+// 变空壳、后续 13 个函数全被嵌进嵌套作用域。node --check 合法（括号平衡）故全绿，
+// 真机调用即 ReferenceError。静态语法抓不到作用域错误——用花括号深度审计显式守护。
+{
+  const section = 'scope-guard'
+  const SPLIT_FNS = ['clampZoom', 'computeContentBounds', 'laneRankOf', 'topLevelNodes', 'childrenByParentOf', 'nodeStatusOf', 'edgeStateOf', 'routeKeyOf', 'cachedEdgePath', 'measureEdgeMids', 'mergeEdgeMids', 'thumbLayout', 'thumbSpanStyle']
+  const built = readFileSync(join(root, 'src', 'client.js'), 'utf8')
+  const lines = built.split(String.fromCharCode(10))
+  let depth = 0
+  const depths = {}
+  for (const line of lines) {
+    for (const name of SPLIT_FNS) {
+      if (!(name in depths) && line.includes("function " + name + "(")) depths[name] = depth
+    }
+    for (const ch of line) {
+      if (ch === "{") depth += 1
+      else if (ch === "}") depth -= 1
+    }
+  }
+  const missing = SPLIT_FNS.filter((name) => !(name in depths))
+  const uniq = [...new Set(Object.values(depths))]
+  check(section, '拆分函数全部存在', missing.length === 0, missing.length ? '缺: ' + missing.join(',') : SPLIT_FNS.length + ' 个')
+  check(section, '拆分函数全部同层（无嵌套错位）', uniq.length === 1 && uniq[0] === 1, '深度集合 [' + uniq.join(',') + ']（期望 [1]）')
+  // 空壳防护：function 声明行的下一行不能紧接另一个 function 声明（step2 事故特征）
+  const src = readFileSync(join(root, 'src', 'client', '05-engine.js'), 'utf8').split(String.fromCharCode(10))
+  const hollow = src.filter((l, i) => /^\s+function \w+\(.*\) \{\s*$/.test(l) && /^\s+function \w+\(/.test(src[i + 1] ?? ""))
+  check(section, '无空壳 function 声明（声明行紧邻下一声明）', hollow.length === 0, hollow.length + ' 处')
+}
+
 // ── 汇总 ──
 const bySection = new Map()
 for (const r of results) {

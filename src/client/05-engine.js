@@ -139,21 +139,44 @@
         h: Math.max(120, maxY - minY + pad * 2),
       }
     }
+    // Round4 step2：聚合纯函数
     function laneRankOf(lanes) {
+      const list = Array.isArray(lanes) ? lanes : []
+      return new Map(list.flatMap((lane, laneIndex) => (Array.isArray(lane?.nodeIds) ? lane.nodeIds : []).map((id) => [id, laneIndex])))
+    }
     function topLevelNodes(workflow) {
       return orderByLayer(workflow).filter((node) => !node.parentId)
     }
     function childrenByParentOf(nodes) {
-    // Round4 step3：运行状态判定纯函数（原 CanvasTab 闭包，依赖 nodeStatusMap/run 两个入参）
+      const map = new Map()
+      for (const node of Array.isArray(nodes) ? nodes : []) {
+        const pid = node.parentId
+        if (!pid) continue
+        if (!map.has(pid)) map.set(pid, [])
+        map.get(pid).push(node)
+      }
+      for (const list of map.values()) list.sort((a, b) => (Number(a.pos?.y) || 0) - (Number(b.pos?.y) || 0))
+      return map
+    }
+    // Round4 step3：运行状态判定纯函数（nodeStatusMap/run 显式入参）
     function nodeStatusOf(nodeStatusMap, run, id) {
       return (nodeStatusMap ?? {})[id]
         ?? run?.nodes?.[id]?.status
         ?? (run?.status === 'idle' ? 'idle' : 'pending')
     }
     function edgeStateOf(nodeStatusMap, run, edge) {
-    // Round4 step4：路由缓存簇（原 CanvasTab 内联）
-    // R2.3 失效粒度：key = 边的结构签名——任何 mutate 不再整体作废缓存；
-    // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
+      if (run?.status === 'idle' && !Object.keys(nodeStatusMap ?? {}).length) return 'idle'
+      if (nodeStatusMap?.[edge.from] === 'succeeded' && nodeStatusMap?.[edge.to] === 'running') return 'active'
+      if (nodeStatusMap?.[edge.from] === 'succeeded') return 'done'
+      if (nodeStatusMap?.[edge.from] === 'failed') return 'dead'
+      const source = run?.nodes?.[edge.from]
+      if ((run?.traversals?.[edge.id] ?? 0) > 0) {
+        return nodeStatusOf(nodeStatusMap, run, edge.from) === 'succeeded' ? 'done' : 'active'
+      }
+      if (source && ['succeeded', 'skipped', 'failed', 'cancelled'].includes(source.status)) return 'dead'
+      return 'idle'
+    }
+    // Round4 step4：路由缓存簇（R2.3 签名失效 + 4000 有界）
     function routeKeyOf(edge, fromRect, toRect, oA, oB) {
       return [
         edge.id, edge.fromSide ?? 'right', edge.toSide ?? 'left',
@@ -162,12 +185,16 @@
         oA, oB,
       ].join('|')
     }
-    // 缓存路由：cache 显式入参（CanvasTab 持 useRef）；命中直接返回，
-    // 未命中调 edgePath 实算并写入；上限 4000 整体清空（有界防泄漏）。
     function cachedEdgePath(cache, fromRect, toRect, edge, oA, oB) {
-    // Round4 step5：边中点测量（原 CanvasTab effect 内联）
-    // R2.4 增量测量：getTotalLength/getPointAtLength 强制同步 layout；
-    // 缓存每边 d 串，路径未变的边直接复用上次中点——拖拽/缩放只测真正变化的边。
+      const key = routeKeyOf(edge, fromRect, toRect, oA, oB)
+      const hit = cache.get(key)
+      if (typeof hit === 'string') return hit
+      const d = edgePath(fromRect, toRect, edge, oA, oB)
+      cache.set(key, d)
+      if (cache.size > 4000) cache.clear()
+      return d
+    }
+    // Round4 step5：边中点测量（R2.4 增量）
     function measureEdgeMids(els, cache) {
       const next = new Map()
       for (const [edgeId, el] of els) {
@@ -190,9 +217,14 @@
       if (cache.ds.size > 4000) { cache.ds.clear(); cache.mids.clear() }
       return next
     }
-    // 值比较合并：0.5px 容差内视为未变（返回 prev 引用 → 不触发重渲染）
     function mergeEdgeMids(prev, next) {
-    // Round4 step6：缩略图几何（原 CanvasTab JSX 内联 IIFE）
+      if (prev.size === next.size && [...next.entries()].every(([id, point]) => {
+        const old = prev.get(id)
+        return old && Math.abs(old.x - point.x) < 0.5 && Math.abs(old.y - point.y) < 0.5
+      })) return prev
+      return next
+    }
+    // Round4 step6：缩略图几何
     const THUMB_W = 124
     const THUMB_H = 84
     function thumbLayout(bounds) {
@@ -214,48 +246,6 @@
       }
     }
 
-      if (prev.size === next.size && [...next.entries()].every(([id, point]) => {
-        const old = prev.get(id)
-        return old && Math.abs(old.x - point.x) < 0.5 && Math.abs(old.y - point.y) < 0.5
-      })) return prev
-      return next
-    }
-
-      const key = routeKeyOf(edge, fromRect, toRect, oA, oB)
-      const hit = cache.get(key)
-      if (typeof hit === 'string') return hit
-      const d = edgePath(fromRect, toRect, edge, oA, oB)
-      cache.set(key, d)
-      if (cache.size > 4000) cache.clear()
-      return d
-    }
-
-      if (run?.status === 'idle' && !Object.keys(nodeStatusMap ?? {}).length) return 'idle'
-      if (nodeStatusMap?.[edge.from] === 'succeeded' && nodeStatusMap?.[edge.to] === 'running') return 'active'
-      if (nodeStatusMap?.[edge.from] === 'succeeded') return 'done'
-      if (nodeStatusMap?.[edge.from] === 'failed') return 'dead'
-      const source = run?.nodes?.[edge.from]
-      if ((run?.traversals?.[edge.id] ?? 0) > 0) {
-        return nodeStatusOf(nodeStatusMap, run, edge.from) === 'succeeded' ? 'done' : 'active'
-      }
-      if (source && ['succeeded', 'skipped', 'failed', 'cancelled'].includes(source.status)) return 'dead'
-      return 'idle'
-    }
-
-      const map = new Map()
-      for (const node of Array.isArray(nodes) ? nodes : []) {
-        const pid = node.parentId
-        if (!pid) continue
-        if (!map.has(pid)) map.set(pid, [])
-        map.get(pid).push(node)
-      }
-      for (const list of map.values()) list.sort((a, b) => (Number(a.pos?.y) || 0) - (Number(b.pos?.y) || 0))
-      return map
-    }
-
-      const list = Array.isArray(lanes) ? lanes : []
-      return new Map(list.flatMap((lane, laneIndex) => (Array.isArray(lane?.nodeIds) ? lane.nodeIds : []).map((id) => [id, laneIndex])))
-    }
     const NODE_WIDTH = 220
     const NODE_HEIGHT = 96
 
