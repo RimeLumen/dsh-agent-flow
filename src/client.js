@@ -1534,6 +1534,37 @@ window.__ModuleLoader__.load({
     }
 
     const NODE_KINDS = Object.keys(KIND_LABELS)
+    // Round4 拆分 step1：从 08-canvas 提取的几何纯函数簇（无闭包依赖，仅 nodes/lanes 入参）
+    const ZOOM_MIN = 0.35
+    const ZOOM_MAX = 2.5
+    function clampZoom(value) {
+      return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(Number(value).toFixed(3))))
+    }
+    function computeContentBounds(nodes) {
+      const list = Array.isArray(nodes) ? nodes : []
+      if (list.length === 0) return { x: 0, y: 0, w: 800, h: 600 }
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      for (const node of list) {
+        minX = Math.min(minX, node.pos.x)
+        minY = Math.min(minY, node.pos.y)
+        maxX = Math.max(maxX, node.pos.x + NODE_WIDTH)
+        maxY = Math.max(maxY, node.pos.y + NODE_HEIGHT)
+      }
+      const pad = 60
+      return {
+        x: minX - pad,
+        y: minY - pad,
+        w: Math.max(120, maxX - minX + pad * 2),
+        h: Math.max(120, maxY - minY + pad * 2),
+      }
+    }
+    function laneRankOf(lanes) {
+      const list = Array.isArray(lanes) ? lanes : []
+      return new Map(list.flatMap((lane, laneIndex) => (Array.isArray(lane?.nodeIds) ? lane.nodeIds : []).map((id) => [id, laneIndex])))
+    }
     const NODE_WIDTH = 220
     const NODE_HEIGHT = 96
 
@@ -3971,32 +4002,15 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const clampZoom = (value) => Math.min(2.5, Math.max(0.35, Number(value.toFixed(3))))
 
       let boundsCache = { key: null, value: null }
+      // Round4：计算委托引擎 computeContentBounds，此处只保留每渲染缓存外壳
       const contentBounds = () => {
         const nodes = current?.nodes ?? []
         if (boundsCache.key === nodes) return boundsCache.value
-        if (nodes.length === 0) {
-          boundsCache = { key: nodes, value: { x: 0, y: 0, w: 800, h: 600 } }
-          return boundsCache.value
-        }
-        let minX = Infinity
-        let minY = Infinity
-        let maxX = -Infinity
-        let maxY = -Infinity
-        for (const node of nodes) {
-          minX = Math.min(minX, node.pos.x)
-          minY = Math.min(minY, node.pos.y)
-          maxX = Math.max(maxX, node.pos.x + NODE_WIDTH)
-          maxY = Math.max(maxY, node.pos.y + NODE_HEIGHT)
-        }
-        const pad = 60
-        boundsCache = {
-          key: nodes,
-          value: { x: minX - pad, y: minY - pad, w: Math.max(120, maxX - minX + pad * 2), h: Math.max(120, maxY - minY + pad * 2) },
-        }
-        return boundsCache.value
+        const value = computeContentBounds(nodes)
+        boundsCache = { key: nodes, value }
+        return value
       }
 
       const fitToContent = useCallback(() => {
@@ -5719,7 +5733,9 @@ window.__ModuleLoader__.load({
         const st = statusOf(id)
         return st === 'running' ? 2 : (st === 'succeeded' || st === 'failed' || st === 'dead') ? 0 : 1
       }
-      const laneRank = new Map((current?.lanes ?? []).flatMap((lane, laneIndex) => (lane.nodeIds ?? []).map((id) => [id, laneIndex])))
+      // Round4：laneRank memo 化（引擎 laneRankOf 纯函数）——原每渲染新建 Map
+      // 却排在 orderedNodes 的 useMemo deps 中，导致 memo 每渲染必失效（白建）
+      const laneRank = useMemo(() => laneRankOf(current?.lanes), [current?.lanes])
       // H2 性能修复：orderedNodes 全量排序 memo 化——此前每次渲染 O(N log N)
       const orderedNodes = useMemo(
         () => [...(current?.nodes ?? [])].sort((x, y) => {

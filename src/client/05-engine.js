@@ -112,6 +112,37 @@
     }
 
     const NODE_KINDS = Object.keys(KIND_LABELS)
+    // Round4 拆分 step1：从 08-canvas 提取的几何纯函数簇（无闭包依赖，仅 nodes/lanes 入参）
+    const ZOOM_MIN = 0.35
+    const ZOOM_MAX = 2.5
+    function clampZoom(value) {
+      return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Number(Number(value).toFixed(3))))
+    }
+    function computeContentBounds(nodes) {
+      const list = Array.isArray(nodes) ? nodes : []
+      if (list.length === 0) return { x: 0, y: 0, w: 800, h: 600 }
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      for (const node of list) {
+        minX = Math.min(minX, node.pos.x)
+        minY = Math.min(minY, node.pos.y)
+        maxX = Math.max(maxX, node.pos.x + NODE_WIDTH)
+        maxY = Math.max(maxY, node.pos.y + NODE_HEIGHT)
+      }
+      const pad = 60
+      return {
+        x: minX - pad,
+        y: minY - pad,
+        w: Math.max(120, maxX - minX + pad * 2),
+        h: Math.max(120, maxY - minY + pad * 2),
+      }
+    }
+    function laneRankOf(lanes) {
+      const list = Array.isArray(lanes) ? lanes : []
+      return new Map(list.flatMap((lane, laneIndex) => (Array.isArray(lane?.nodeIds) ? lane.nodeIds : []).map((id) => [id, laneIndex])))
+    }
     const NODE_WIDTH = 220
     const NODE_HEIGHT = 96
 

@@ -605,7 +605,7 @@ function check(section, label, ok, extra) {
   }
   // statusRank/laneRank 的消费方是 nodesView（分层排序），与 selectedEdgeView 不同链
   const nvLine = lineOf('const nodesView = ')
-  for (const dep of ['const statusRank = (id)', 'const laneRank = new Map']) {
+  for (const dep of ['const statusRank = (id)', 'const laneRank = useMemo']) {
     const di = lineOf(dep)
     check(section, `分层排序依赖先于声明：${dep.slice(6, 30)}`, di >= 0 && di < nvLine, `decl@${di} vs nodesView@${nvLine}`)
   }
