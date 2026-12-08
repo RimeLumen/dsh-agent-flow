@@ -22,6 +22,12 @@ export const AUTO_BLOCK_ROUNDS = 5
 /** history 滑动窗口 20 条（design §11：每次 mutate 追加后立即滑窗）。 */
 export const HISTORY_WINDOW = 20
 
+/** nodeStatus 摘要的有界上限：单条 history 最多记这么多个节点（防单轮爆炸写入）。 */
+export const NODE_STATUS_MAX_ENTRIES = 100
+
+/** nodeId/status 单值限长（超长截断，保护持久化文件体积）。 */
+export const NODE_STATUS_VALUE_MAX = 64
+
 /** settleRound 的 outcome 白名单。 */
 export const SETTLE_OUTCOMES = Object.freeze(['confirmed', 'adjusted', 'skipped', 'timeout', 'replaced'])
 
@@ -42,7 +48,11 @@ export const TASK_ERRORS = Object.freeze({
 /**
  * 合法迁移矩阵（design §4 表逐行 + 实现必需的两条 publish 续轮行）。
  * from='*' 表示任意 phase；from='none' 表示任务尚未创建（∅）。
- * Task 9 的守护断言以本表为单一真源。
+ * 本表是**显式动作**（create/publish/pause/resume/block/complete/clear）的单一真源：
+ * 徽章菜单合法性与四个动作方法的相位判断都走 canTransition，不再内联比对相位。
+ * 自动升级（autoBlock：await-timeout/node-error/run-failed/max-rounds）不经此表——
+ * 它由各触发点自带相位前置（见 settleRound/noteNodeFailure/publish/onRunEnd 注释），
+ * 与显式动作矩阵是两条并行的合法性面；Task 9 守护断言核对显式动作面即可。
  */
 export const TASK_TRANSITIONS = Object.freeze([
   { from: 'none', to: 'armed', trigger: 'create' }, // ∅ → armed：create + 第一轮（轮次计在 publish）
@@ -68,6 +78,29 @@ export function canTransition(fromPhase, toPhase, trigger) {
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim() !== ''
+}
+
+/**
+ * nodeStatus 有界快照规范化（design §3：本轮发生变化的 nodeId→status）。
+ * 只保留 string→string：裁空白、限长（NODE_STATUS_VALUE_MAX）、限量
+ * （NODE_STATUS_MAX_ENTRIES）；非对象/数组/空值一律降为 {}。
+ * 调用方（Task 2 的 flow_progress / settle 接线）透传「本轮变化节点」进来；
+ * 缺省记 {}，但入参与落盘通路必须通——排查 CAS 冲突时要看「那一轮」的现场。
+ */
+function sanitizeNodeStatus(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const out = {}
+  let kept = 0
+  for (const [nodeId, status] of Object.entries(raw)) {
+    if (kept >= NODE_STATUS_MAX_ENTRIES) break
+    if (typeof status !== 'string') continue
+    const key = nodeId.trim().slice(0, NODE_STATUS_VALUE_MAX)
+    const value = status.trim().slice(0, NODE_STATUS_VALUE_MAX)
+    if (key === '' || value === '') continue
+    out[key] = value
+    kept += 1
+  }
+  return out
 }
 
 function findTask(state, sessionId) {
@@ -96,7 +129,11 @@ function toView(task) {
   }
 }
 
-/** history 追加 + 立即滑窗（>20 删最旧）；revision/at/action/from/to 必填。 */
+/**
+ * history 追加 + 立即滑窗（>20 删最旧）；revision/at/action/from/to 必填。
+ * nodeStatus 入参（本轮有界变化快照）随条目落盘：调用方可传 {}，但参数与落盘
+ * 通路必须通（design §3；Task 2 经 publish/settleRound 的 input.nodeStatus 透传）。
+ */
 function recordHistory(task, entry) {
   task.history.push({
     revision: task.revision,
@@ -105,6 +142,7 @@ function recordHistory(task, entry) {
     from: entry.from,
     to: entry.to,
     ...(isNonEmptyString(entry.reason) ? { reason: entry.reason } : {}),
+    nodeStatus: sanitizeNodeStatus(entry.nodeStatus),
   })
   if (task.history.length > HISTORY_WINDOW) {
     task.history.splice(0, task.history.length - HISTORY_WINDOW)
@@ -125,7 +163,10 @@ export function createTaskManager(options = {}) {
 
   // 阻塞计数器：sessionId → key → { count, sinceRound }。
   // key：'await-timeout'（settleRound timeout）或 'node:<nodeId>:<code>'（同节点同错误码）。
-  // 同一阻塞条件持续累计（中间出现非该条件的轮次即清零）；complete/clear 时整表清零。
+  // ── 计数器口径（既定语义，修复轮 1 明示；要改先改设计与 Task 9 断言）──
+  // 'await-timeout'：被任何非 timeout 轮即时清零（条件不再持续，防陈旧计数误伤）；
+  // 'node:<id>:<code>'：累计不清零（同节点同错误码的反复失败是持久故障信号，不因
+  // 中间夹了正常轮而归零）；两类计数都只在 complete/clear 时随整表清零。
   const counters = new Map()
   const counterFor = (sessionId) => {
     if (!counters.has(sessionId)) counters.set(sessionId, new Map())
@@ -152,9 +193,10 @@ export function createTaskManager(options = {}) {
   }
 
   /**
-   * 内部单点：CAS 校验 → body 在草稿上执行 → revision++ → history 追加并滑窗 20。
-   * 所有 phase 迁移必经此门（design §4「全迁移 revision++」）。
-   * body(task) 先校验后改：返回 { ok:false, error } 表示业务拒绝（不动盘、不 revision++）。
+   * 内部单点：CAS 校验 → body 在草稿上执行 → revision++ → history 追加并滑窗 20
+   * （条目含本轮 nodeStatus 摘要）。所有 phase 迁移必经此门（design §4「全迁移 revision++」）。
+   * body(task) 先校验后改：返回 { ok:false, error } 表示业务拒绝（不动盘、不 revision++）；
+   * 否则返回 { action, reason?, nodeStatus? }，一并进 history。
    */
   const mutateTask = async (sessionId, expectedRevision, body) => {
     const task = findTask(store.state, sessionId)
@@ -175,7 +217,7 @@ export function createTaskManager(options = {}) {
           return
         }
         task.revision += 1
-        recordHistory(task, { action: outcome.action, from, to: task.phase, reason: outcome.reason })
+        recordHistory(task, { action: outcome.action, from, to: task.phase, reason: outcome.reason, nodeStatus: outcome.nodeStatus })
       })
     } catch (error) {
       return { ok: false, error: TASK_ERRORS.STORE_WRITE, message: error?.message ?? String(error) }
@@ -267,7 +309,7 @@ export function createTaskManager(options = {}) {
       if (task.roundsStarted >= task.maxRounds) {
         autoBlock(task, 'max-rounds', `超过 ${task.maxRounds} 轮未达成`, task.roundsStarted, task.roundsStarted)
       }
-      return { action: 'publish' }
+      return { action: 'publish', nodeStatus: input?.nodeStatus }
     })
   })
 
@@ -277,18 +319,26 @@ export function createTaskManager(options = {}) {
       return Promise.resolve({ ok: false, error: TASK_ERRORS.VALIDATION, message: `outcome 必须是 ${SETTLE_OUTCOMES.join('/')}` })
     }
     return mutateTask(sessionId, undefined, (task) => {
+      // 终态守卫：complete/disarmed 不再是活任务。迟到 settle 若放行，会 revision++
+      // 并覆写 planRef.planStatus——把 complete 的前置条件「plan confirmed」事后伪造
+      // （修复轮 1 实测复现该覆写）。终态一律 PHASE_CONFLICT；非终态行为不变。
+      if (task.phase === 'complete' || task.phase === 'disarmed') {
+        return { ok: false, error: TASK_ERRORS.PHASE_CONFLICT, message: `phase=${task.phase} 是终态，不允许 settleRound` }
+      }
       if (outcome === 'timeout') {
         // 同一阻塞条件（awaiting 超时）连续累计；达 5 轮自动升级 blocked。
+        // 口径：await-timeout 被非 timeout 轮清零（下一行）；与 node:<id>:<code>
+        // 的累计不清零是两种既定语义（见 counters 声明处与 noteNodeFailure 注释）。
         const counter = bumpCounter(sessionId, 'await-timeout', task.roundsStarted)
         if (counter.count >= AUTO_BLOCK_ROUNDS && (task.phase === 'active' || task.phase === 'paused')) {
           autoBlock(task, 'await-timeout', `连续 ${counter.count} 轮计划确认超时（awaiting timeout）`, counter.sinceRound, counter.count)
         }
       } else {
-        // 非 timeout：条件不再持续，同 kind 计数清零（避免陈旧计数误伤后续轮）。
+        // 非 timeout：条件不再持续，await-timeout 计数清零（避免陈旧计数误伤后续轮）。
         resetCounter(sessionId, 'await-timeout')
       }
       task.planRef = { ...(task.planRef ?? {}), planStatus: outcome, turn: task.roundsStarted }
-      return { action: 'settle', reason: isNonEmptyString(input?.reason) ? input.reason.trim() : outcome }
+      return { action: 'settle', reason: isNonEmptyString(input?.reason) ? input.reason.trim() : outcome, nodeStatus: input?.nodeStatus }
     })
   })
 
@@ -299,7 +349,13 @@ export function createTaskManager(options = {}) {
       return Promise.resolve({ ok: false, error: TASK_ERRORS.VALIDATION, message: 'nodeId 与 code 均不能为空' })
     }
     return mutateTask(sessionId, undefined, (task) => {
+      // 终态守卫（同 settleRound）：complete/disarmed 拒，沿用 PHASE_CONFLICT。
+      if (task.phase === 'complete' || task.phase === 'disarmed') {
+        return { ok: false, error: TASK_ERRORS.PHASE_CONFLICT, message: `phase=${task.phase} 是终态，不允许 noteNodeFailure` }
+      }
       // 同节点同错误码重复计数，喂自动阻塞（design §4 自动升级第二条路径）。
+      // 口径：node:<id>:<code> 累计不清零——持久故障信号，不因中间夹了正常轮而归零
+      // （与 await-timeout 被非 timeout 轮清零是两种既定语义）；仅 complete/clear 清零。
       const counter = bumpCounter(sessionId, `node:${nodeId}:${code}`, task.roundsStarted)
       if (counter.count >= AUTO_BLOCK_ROUNDS && (task.phase === 'active' || task.phase === 'paused')) {
         autoBlock(task, 'node-error', `节点 ${nodeId} 重复错误码 ${code} 第 ${counter.count} 次`, counter.sinceRound, counter.count)
@@ -309,7 +365,8 @@ export function createTaskManager(options = {}) {
   })
 
   const pause = (sessionId, expectedRevision) => enqueue(() => mutateTask(sessionId, expectedRevision, (task) => {
-    if (task.phase !== 'active') {
+    // 合法性走导出的 canTransition（TASK_TRANSITIONS 单一真源，防内联判断与矩阵漂移）。
+    if (!canTransition(task.phase, 'paused', 'pause')) {
       return { ok: false, error: TASK_ERRORS.PHASE_CONFLICT, message: `phase=${task.phase} 不允许 pause` }
     }
     task.phase = 'paused'
@@ -317,7 +374,8 @@ export function createTaskManager(options = {}) {
   }))
 
   const resume = (sessionId, expectedRevision) => enqueue(() => mutateTask(sessionId, expectedRevision, (task) => {
-    if (task.phase !== 'paused') {
+    // 合法性走导出的 canTransition（TASK_TRANSITIONS 单一真源，防内联判断与矩阵漂移）。
+    if (!canTransition(task.phase, 'active', 'resume')) {
       return { ok: false, error: TASK_ERRORS.PHASE_CONFLICT, message: `phase=${task.phase} 不允许 resume` }
     }
     task.phase = 'active'
@@ -334,7 +392,9 @@ export function createTaskManager(options = {}) {
     if (detail === '') {
       return { ok: false, error: TASK_ERRORS.BLOCK_REASON_REQUIRED, message: '阻塞必须带 detail' }
     }
-    if (task.phase !== 'active' && task.phase !== 'paused') {
+    // 合法性以 TASK_TRANSITIONS 为单一真源（矩阵行 active→blocked / paused→blocked）；
+    // armed→blocked、complete→blocked 等既有拒绝行为保持不变。
+    if (!canTransition(task.phase, 'blocked', 'block')) {
       return { ok: false, error: TASK_ERRORS.PHASE_CONFLICT, message: `phase=${task.phase} 不允许 block` }
     }
     const counter = bumpCounter(sessionId, `manual:${kind}`, task.roundsStarted)
@@ -344,11 +404,14 @@ export function createTaskManager(options = {}) {
   }))
 
   const complete = (sessionId, expectedRevision) => enqueue(() => mutateTask(sessionId, expectedRevision, (task) => {
-    if (task.phase === 'complete') {
-      return { ok: false, error: TASK_ERRORS.PHASE_CONFLICT, message: '任务已 complete' }
-    }
-    if (task.phase !== 'active') {
-      return { ok: false, error: TASK_ERRORS.PHASE_CONFLICT, message: `phase=${task.phase} 不允许 complete` }
+    // 合法性以 TASK_TRANSITIONS 为单一真源（active→complete 是唯一入口）；
+    // 重复 complete 保留专属文案，错误码不变。
+    if (!canTransition(task.phase, 'complete', 'complete')) {
+      return {
+        ok: false,
+        error: TASK_ERRORS.PHASE_CONFLICT,
+        message: task.phase === 'complete' ? '任务已 complete' : `phase=${task.phase} 不允许 complete`,
+      }
     }
     // 仅当 plan confirmed 且 run succeeded 才允许 complete（design §11）。
     if (task.planRef?.planStatus !== 'confirmed') {
@@ -390,7 +453,10 @@ export function createTaskManager(options = {}) {
       if (status === 'failed') {
         // run 失败是具体条件（不等 5 轮）：立即 blocked，kind='run-failed'，
         // detail 含 code/nodeId/message（status 原文必留，便于检索）。
-        if (task.phase === 'active' || task.phase === 'paused') {
+        // armed 也立即 blocked：arm 之后 run 就失败，用户必须立刻看到 blocked 横幅
+        // （修复轮 1 放宽；disarmed/complete 保持只记录——那两端没有进行中的 run 可
+        // 失败，也不该被迟到帧覆盖既有终态）。
+        if (task.phase === 'active' || task.phase === 'paused' || task.phase === 'armed') {
           const detail = [
             `run 已结束（status=${status}）`,
             isNonEmptyString(extra?.nodeId) ? `node=${extra.nodeId.trim()}` : '',
@@ -427,6 +493,11 @@ export function createTaskManager(options = {}) {
           if (task && task.phase === 'active') {
             task.phase = 'disarmed'
             task.activation = 'disarmed'
+            // runRef 同步降级：重启后 run 帧已失，runRef.status 不可能再被 onRunEnd
+            // 更新。若留 'running'，渲染会把一条失帧的旧 run 显示成「执行中」（假
+            // 执行态，用户找不到停止入口）。故置 'unknown'（状态不可知），runId
+            // 保留作日志/排查关联；本无 runRef 的任务保持 null。
+            if (task.runRef) task.runRef = { ...task.runRef, status: 'unknown' }
             downgraded += 1
           }
         }
