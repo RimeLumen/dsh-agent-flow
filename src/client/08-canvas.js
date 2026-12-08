@@ -1540,34 +1540,10 @@
       // R2.4 增量测量：getTotalLength/getPointAtLength 会强制同步 layout（每边两次）。
       // 缓存每边的 d 串，路径未变的边直接复用上次中点——拖拽/缩放时只测真正变形的边。
       const midCacheRef = useRef({ ds: new Map(), mids: new Map() })
+      // Round4 step5：测量与值比较委托引擎纯函数（DOM loop 整体迁移，此处只留 effect 外壳）
       useEffect(() => {
-        const cache = midCacheRef.current
-        const next = new Map()
-        for (const [edgeId, el] of edgePathEls.current) {
-          try {
-            const d = el.getAttribute('d') ?? ''
-            if (cache.ds.get(edgeId) === d) {
-              const cachedMid = cache.mids.get(edgeId)
-              if (cachedMid) { next.set(edgeId, cachedMid); continue }
-            }
-            const len = el.getTotalLength()
-            if (len > 0) {
-              const point = el.getPointAtLength(len / 2)
-              const mid = { x: point.x, y: point.y }
-              next.set(edgeId, mid)
-              cache.ds.set(edgeId, d)
-              cache.mids.set(edgeId, mid)
-            }
-          } catch { /* 路径不可测（隐藏/无 d）时保留旧值 */ }
-        }
-        if (cache.ds.size > 4000) { cache.ds.clear(); cache.mids.clear() }
-        setEdgeMids((prev) => {
-          if (prev.size === next.size && [...next.entries()].every(([id, point]) => {
-            const old = prev.get(id)
-            return old && Math.abs(old.x - point.x) < 0.5 && Math.abs(old.y - point.y) < 0.5
-          })) return prev
-          return next
-        })
+        const next = measureEdgeMids(edgePathEls.current, midCacheRef.current)
+        setEdgeMids((prev) => mergeEdgeMids(prev, next))
       }, [current, zoom])
       // R2.3 失效粒度：缓存 key 从「current 引用」改为「边的结构签名」——
       // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。

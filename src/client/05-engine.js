@@ -165,6 +165,40 @@
     // 缓存路由：cache 显式入参（CanvasTab 持 useRef）；命中直接返回，
     // 未命中调 edgePath 实算并写入；上限 4000 整体清空（有界防泄漏）。
     function cachedEdgePath(cache, fromRect, toRect, edge, oA, oB) {
+    // Round4 step5：边中点测量（原 CanvasTab effect 内联）
+    // R2.4 增量测量：getTotalLength/getPointAtLength 强制同步 layout；
+    // 缓存每边 d 串，路径未变的边直接复用上次中点——拖拽/缩放只测真正变化的边。
+    function measureEdgeMids(els, cache) {
+      const next = new Map()
+      for (const [edgeId, el] of els) {
+        try {
+          const d = el.getAttribute('d') ?? ''
+          if (cache.ds.get(edgeId) === d) {
+            const cachedMid = cache.mids.get(edgeId)
+            if (cachedMid) { next.set(edgeId, cachedMid); continue }
+          }
+          const len = el.getTotalLength()
+          if (len > 0) {
+            const point = el.getPointAtLength(len / 2)
+            const mid = { x: point.x, y: point.y }
+            next.set(edgeId, mid)
+            cache.ds.set(edgeId, d)
+            cache.mids.set(edgeId, mid)
+          }
+        } catch { /* 路径不可测（隐藏/无 d）时保留旧值 */ }
+      }
+      if (cache.ds.size > 4000) { cache.ds.clear(); cache.mids.clear() }
+      return next
+    }
+    // 值比较合并：0.5px 容差内视为未变（返回 prev 引用 → 不触发重渲染）
+    function mergeEdgeMids(prev, next) {
+      if (prev.size === next.size && [...next.entries()].every(([id, point]) => {
+        const old = prev.get(id)
+        return old && Math.abs(old.x - point.x) < 0.5 && Math.abs(old.y - point.y) < 0.5
+      })) return prev
+      return next
+    }
+
       const key = routeKeyOf(edge, fromRect, toRect, oA, oB)
       const hit = cache.get(key)
       if (typeof hit === 'string') return hit
