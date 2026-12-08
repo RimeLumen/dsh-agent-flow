@@ -9,6 +9,7 @@ import { workflowRoutes } from './workflow.js'
 import { runsRoutes } from './runs.js'
 import { dataRoutes } from './data.js'
 import { planRoutes } from './plan.js'
+import { taskRoutes } from './task.js'
 import { errorRoutes } from './errors.js'
 import { experienceRoutes } from './experience.js'
 
@@ -39,6 +40,9 @@ export function registerRoutes(deps) {
     ...dataRoutes(shared),
     // R6.4 最小注入面首步：planRoutes 只声明它实际消费的依赖（plans/planFirst/planTimeoutMs/logger/store）
     ...planRoutes({ store, plans: deps.plans, planFirst: deps.planFirst, planTimeoutMs: deps.planTimeoutMs, logger: log }),
+    // Task 5：/task 路由（任务相位唯一真源 TaskManager 的 HTTP 面）——走 shared，
+    // 从 registry.tasks 取 TaskManager（Task 4 装配形态，无需 index.js 再传）。
+    ...taskRoutes(shared),
     ...errorRoutes(shared),
     ...experienceRoutes(shared),
   ]

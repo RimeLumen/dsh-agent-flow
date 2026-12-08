@@ -793,6 +793,10 @@ export async function executeRun(options) {
     graph,
     services,
     store,
+    // Task 5（Task 4 评审 Issue 2）：errors 必须进 deps——此前 GraphRunner.errors
+    // 恒 undefined，settleFailed/runChild 里的 this.errors?.record(...) 是 no-op，
+    // 节点错误不进 error sink（/errors 面板与 diagnostics 看不到节点失败）。
+    errors: options.errors,
     limits,
     logger,
     selection,

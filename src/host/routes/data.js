@@ -1,8 +1,80 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
 import { DEFAULT_PREFS, clampPref } from '../store.js'
 import { normalizeProfile } from '../selection.js'
+import { DEFAULT_MAX_ROUNDS, TASK_PHASES } from '../task.js'
 import { normalizeWorkflow } from '../flow/model.js'
 import { queryParam, readString, writeJson } from './http.js'
+
+/**
+ * 导入快照规范化（Task 5）：每会话一条任务，字段有界；不合格条目返回 null
+ * （调用方计入 skippedTasks）。id 不变量 t_<sessionId> 与 task.js createInner
+ * 同口径——导入不沿用外来 id；history 取尾部 20 条（滑窗口径，task.js HISTORY_WINDOW）。
+ */
+function normalizeTaskSnapshot(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const sessionId = typeof raw.sessionId === 'string' ? raw.sessionId.trim() : ''
+  if (sessionId === '') return null
+  const blocked = raw.blocked && typeof raw.blocked === 'object' && !Array.isArray(raw.blocked)
+    && typeof raw.blocked.kind === 'string' && raw.blocked.kind.trim() !== ''
+    && typeof raw.blocked.detail === 'string' && raw.blocked.detail.trim() !== ''
+    ? {
+        kind: raw.blocked.kind.trim().slice(0, 64),
+        detail: raw.blocked.detail.trim().slice(0, 500),
+        sinceRound: Number.isFinite(Number(raw.blocked.sinceRound)) ? Math.max(0, Math.floor(Number(raw.blocked.sinceRound))) : 0,
+        rounds: Number.isFinite(Number(raw.blocked.rounds)) ? Math.max(0, Math.floor(Number(raw.blocked.rounds))) : 0,
+      }
+    : null
+  const planRef = raw.planRef && typeof raw.planRef === 'object' && !Array.isArray(raw.planRef)
+    ? {
+        ...(typeof raw.planRef.planStatus === 'string' && raw.planRef.planStatus.trim() !== '' ? { planStatus: raw.planRef.planStatus.trim().slice(0, 32) } : {}),
+        ...(Number.isFinite(Number(raw.planRef.turn)) ? { turn: Math.max(0, Math.floor(Number(raw.planRef.turn))) } : {}),
+      }
+    : null
+  const runRef = raw.runRef && typeof raw.runRef === 'object' && !Array.isArray(raw.runRef)
+    && typeof raw.runRef.runId === 'string' && raw.runRef.runId.trim() !== ''
+    ? {
+        runId: raw.runRef.runId.trim().slice(0, 64),
+        status: typeof raw.runRef.status === 'string' && raw.runRef.status.trim() !== '' ? raw.runRef.status.trim().slice(0, 32) : 'unknown',
+      }
+    : null
+  const history = Array.isArray(raw.history)
+    ? raw.history
+      .filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry))
+      .slice(-20)
+      .map((entry) => ({
+        revision: Number.isFinite(Number(entry.revision)) ? Math.max(0, Math.floor(Number(entry.revision))) : 0,
+        at: typeof entry.at === 'string' ? entry.at.slice(0, 40) : '',
+        action: typeof entry.action === 'string' ? entry.action.slice(0, 32) : '',
+        from: typeof entry.from === 'string' ? entry.from.slice(0, 16) : '',
+        to: typeof entry.to === 'string' ? entry.to.slice(0, 16) : '',
+        ...(typeof entry.reason === 'string' && entry.reason.trim() !== '' ? { reason: entry.reason.trim().slice(0, 300) } : {}),
+        ...(entry.nodeStatus && typeof entry.nodeStatus === 'object' && !Array.isArray(entry.nodeStatus)
+          ? {
+              nodeStatus: Object.fromEntries(
+                Object.entries(entry.nodeStatus)
+                  .filter(([key, value]) => typeof key === 'string' && key.trim() !== '' && typeof value === 'string' && value.trim() !== '')
+                  .slice(0, 100)
+                  .map(([key, value]) => [key.trim().slice(0, 64), value.trim().slice(0, 64)]),
+              ),
+            }
+          : {}),
+      }))
+    : []
+  return {
+    id: `t_${sessionId}`,
+    sessionId,
+    objective: typeof raw.objective === 'string' ? raw.objective.slice(0, 500) : '',
+    revision: Number.isFinite(Number(raw.revision)) ? Math.max(0, Math.floor(Number(raw.revision))) : 0,
+    phase: TASK_PHASES.includes(raw.phase) ? raw.phase : 'armed',
+    roundsStarted: Number.isFinite(Number(raw.roundsStarted)) ? Math.max(0, Math.floor(Number(raw.roundsStarted))) : 0,
+    maxRounds: Number.isFinite(Number(raw.maxRounds)) && Number(raw.maxRounds) >= 1 ? Math.floor(Number(raw.maxRounds)) : DEFAULT_MAX_ROUNDS,
+    blocked,
+    activation: raw.activation === 'disarmed' ? 'disarmed' : 'armed',
+    planRef,
+    runRef,
+    history,
+  }
+}
 
 export function dataRoutes(deps) {
   const { store, registry, ctx, errors } = deps
@@ -82,6 +154,9 @@ export function dataRoutes(deps) {
           profiles: store.state.profiles,
           workflows: store.state.workflows,
           groups: store.state.groups,
+          // Task 5：任务快照随导出走（每会话一条 TaskView 真身）——持久化与迁移
+          // 不再只靠 state.json，用户导出/导入可携带任务相位与轮次。
+          tasks: store.state.tasks,
           prefs: store.state.prefs,
         })
       },
@@ -95,14 +170,17 @@ export function dataRoutes(deps) {
         const counts = await store.mutate((state) => {
           const profiles = Array.isArray(payload.profiles) ? payload.profiles : []
           const workflows = Array.isArray(payload.workflows) ? payload.workflows : []
+          const taskSnapshots = Array.isArray(payload.tasks) ? payload.tasks : []
           let addedProfiles = 0
           let addedWorkflows = 0
           // L8：replace 清全部业务集合（原只清 profiles/workflows，groups/experiences 残留新旧混合数据）
+          // Task 5：tasks 同清（每会话一条，replace 后按导入快照重建）。
           if (mode === 'replace') {
             state.profiles = []
             state.workflows = []
             state.groups = []
             state.experiences = []
+            state.tasks = []
           }
           for (const raw of profiles) {
             try {
@@ -127,7 +205,25 @@ export function dataRoutes(deps) {
               skippedWorkflows += 1
             }
           }
-          return { addedProfiles, addedWorkflows, skippedWorkflows }
+          // Task 5：任务导入——去重键是 sessionId（每会话一条，task.id = t_<sessionId>）；
+          // 不合格条目（无 sessionId / 非对象）计数跳过，与 workflow 的宽容口径一致。
+          let addedTasks = 0
+          let skippedTasks = 0
+          if (!Array.isArray(state.tasks)) state.tasks = []
+          for (const raw of taskSnapshots) {
+            try {
+              const task = normalizeTaskSnapshot(raw)
+              if (task && !state.tasks.some((item) => item && item.sessionId === task.sessionId)) {
+                state.tasks.push(task)
+                addedTasks += 1
+              } else if (!task) {
+                skippedTasks += 1
+              }
+            } catch {
+              skippedTasks += 1
+            }
+          }
+          return { addedProfiles, addedWorkflows, skippedWorkflows, addedTasks, skippedTasks }
         })
         writeJson(res, 200, { ok: true, ...counts })
       },

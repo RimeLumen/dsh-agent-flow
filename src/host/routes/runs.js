@@ -7,6 +7,10 @@ import { queryParam, readString, shortId, writeError, writeJson } from './http.j
 export function runsRoutes(deps) {
   const { store, registry, ctx, errors, log, effectiveFor } = deps
 
+  // TaskManager 通路（Task 4 装配后由 RunRegistry 持有）——POST /runs 的 phase
+  // 启动守卫（Task 5 裁决）与 /task 路由共用同一引用。
+  const tasks = registry?.tasks && typeof registry.tasks.get === 'function' ? registry.tasks : null
+
   const runOr404 = (res, id) => {
     const record = registry.get(id)
     if (!record) writeError(res, 404, new SelectionError('not-found', `找不到运行 ${id}`))
@@ -46,6 +50,18 @@ export function runsRoutes(deps) {
           return
         }
         const sessionId = readString(body, 'sessionId')
+        // 启动 phase 守卫（Task 5 / Task 4 评审疑虑②的裁决）：创建 run 前检查该会话
+        // 任务相位——仅 active 允许发起；blocked/complete/disarmed/armed/paused 一律
+        // 拒绝（409 CONFLICT）。无任务（未走 flow_plan 的手工画布）与 tasks 缺失
+        // （旧装配降级轨）放行：守卫只管「已存在任务的相位」，不新增发起门槛
+        // （scheduler 钩子层不动，保 Task 4 的 11d 降级双轨）。
+        if (tasks) {
+          const taskView = tasks.get(sessionId)
+          if (taskView && taskView.phase !== 'active') {
+            writeError(res, 409, new SelectionError('conflict', `任务当前 phase=${taskView.phase}，不能发起运行（仅 active 允许；可先解除阻塞或 resume）`))
+            return
+          }
+        }
         const vars = body.vars !== null && typeof body.vars === 'object' ? body.vars : {}
         const record = createRunRecord({
           id: shortId('run'),

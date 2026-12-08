@@ -1,13 +1,16 @@
-// 任务生命周期十二例验证（Task 1 八例 + Task 2 case9 真实 Store 轨 + Task 3 case10
+// 任务生命周期十六例验证（Task 1 八例 + Task 2 case9 真实 Store 轨 + Task 3 case10
 // plan.js 状态水源移交 + Task 4 case11 scheduler 两钩子（真实调度路径：run start
 // attachRun / run end onRunEnd / 节点失败 noteNodeFailure / 子流程不挂钩）+ case12
 // 五态覆盖补齐（adjusted/replaced 序列）+ /plan/skip 路由 await 守护
-// （Task 3 评审 Issue 1/2 的收敛，均在本文件补断言）：
-// case1-10 是 createTaskManager 的契约测试；case11 走 scheduler.executeRun 真实路径。
+// （Task 3 评审 Issue 1/2 的收敛，均在本文件补断言）+ Task 5 case13 complete 前提
+// 守卫反例（11a'）+ 子流程失败计数（W2）/ case14 /task 路由与 POST /runs phase
+// 启动守卫 / case15 loopback 全栈冒烟 / case16 /export 与 /import 带 tasks）：
+// case1-10 是 createTaskManager 的契约测试；case11/case13 走 scheduler.executeRun
+// 真实路径；case14/case16 走 routes/*.js 的 handler 真实路径。
 // 内存 store stub（{ state: { tasks: [] }, mutate }）自足运行（case1-8）；case9 走
 // 真实 Store（progress.md pre-flight：case5 保留 stub、case9 用真 Store，双轨）。
 // store.mutate 是异步的（真实 Store 同语义），故所有任务操作统一 await。
-// 退出码 0 = 12/12 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 5 的
+// 退出码 0 = 16/16 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 5 的
 // selfcheck task-lifecycle 守护段与 Task 9 的提交链引用它；自身不注册进 selfcheck）。
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -50,8 +53,8 @@ function createStubStore() {
   return store
 }
 
-// plan/tasks 共用 stub（Task 3 case10 起启用，Task 4 case12 复用）：plans 读写
-// state.workflows，tasks 读写 state.tasks——同真实装配（一个 Store）。mutate 回传
+// plan/tasks 共用 stub（Task 3 case10 起启用，Task 4 case12 / Task 5 case14-15 复用）：
+// plans 读写 state.workflows，tasks 读写 state.tasks——同真实装配（一个 Store）。mutate 回传
 // fn 的返回值（与真实 Store.mutate 同语义）——plan.js 的 publish/publishIntoLane
 // 都消费这个返回值拿 saved workflow。
 function createPlanStubStore() {
@@ -60,6 +63,68 @@ function createPlanStubStore() {
     mutate: async (fn) => fn(store.state),
   }
   return store
+}
+
+// case11/case13 共用的调度执行面（Task 4 起；Task 5 case13 的 11a' 反例与 W2 复用）：
+// 内存 stub store + 真实 RunRegistry/GraphRunner，RunRegistry 持 TaskManager 引用
+// （= index.js 装配形态）。services 只回 null（phase 节点不消费；tool.call 走
+// NO_TOOLS 失败路径）。红态：scheduler/model 导入失败时下面判空抛错，case 自然红。
+let RunRegistry, createRunRecord, executeRun, normalizeWorkflow
+try {
+  const scheduler = await import('../src/host/flow/scheduler.js')
+  RunRegistry = scheduler.RunRegistry
+  createRunRecord = scheduler.createRunRecord
+  executeRun = scheduler.executeRun
+  normalizeWorkflow = (await import('../src/host/flow/model.js')).normalizeWorkflow
+} catch (error) {
+  console.error(`[red] 导入 scheduler/model 失败：${error?.message ?? error}`)
+}
+const schedulerServices = { get: () => null }
+const makeWorkflow = (name, sessionId, nodes) => normalizeWorkflow({ name, sessionId, origin: 'agent-plan', nodes, edges: [], vars: {} })
+const okNodes = [{ id: 'n_ok', kind: 'phase', title: '起点', pos: { x: 0, y: 0 }, params: {}, onError: 'fail' }]
+const failNodes = [{ id: 'n_fail', kind: 'tool.call', title: '调用不存在的工具', pos: { x: 0, y: 0 }, params: { name: '不存在工具', argsTemplate: '{}' }, onError: 'fail' }]
+const runOnce = async (registry, sessionId, nodes, recordId, parentRunId, errors = null) => {
+  const workflow = makeWorkflow(`流程 ${recordId}`, sessionId, nodes)
+  const record = createRunRecord({
+    id: recordId, workflowId: workflow.id, workflowName: workflow.name, sessionId,
+    ...(parentRunId ? { parentRunId } : {}),
+  })
+  registry.add(record)
+  return executeRun({
+    registry, record, workflow, services: schedulerServices,
+    store: registry.state,
+    errors,
+    limits: { maxParallel: 1 },
+    logger: () => {},
+    selection: null,
+  })
+}
+// 有界轮询（Task 5 case13/14）：任务钩子与 run 终态都异步入队——轮询取代固定 sleep，
+// 超时即失败，绝不默认放行。
+const waitUntil = async (predicate, label) => {
+  for (let i = 0; i < 150; i += 1) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  throw new Error(`等待超时：${label}`)
+}
+// 路由 handler 冒烟（Task 5 case14/15 复用）：捕获 writeHead/end 的响应。
+const captureRes = () => {
+  const captured = { status: 0, body: '' }
+  const res = {
+    writeHead(status) { captured.status = status },
+    end(payload) { captured.body = typeof payload === 'string' ? payload : String(payload ?? '') },
+  }
+  return { captured, res }
+}
+// 直接以 handler 方式调路由（与 case12 ③ 同形态）：patterns 上的 :param 由 params 传入。
+const callRoute = async (routes, method, pattern, { params = {}, body = {}, url } = {}) => {
+  const route = routes.find((item) => item.method === method && item.pattern === pattern)
+  if (!route) throw new Error(`找不到路由 ${method} ${pattern}`)
+  const { captured, res } = captureRes()
+  const requestUrl = url ?? new URL(`http://127.0.0.1/api/agent-flow${pattern.replace(/:[^/]+/g, 'x')}`)
+  await route.handler({ req: { method, url: requestUrl.pathname + requestUrl.search }, res, params, body, url: requestUrl })
+  return { status: captured.status, payload: captured.body === '' ? null : JSON.parse(captured.body) }
 }
 
 const results = []
@@ -562,32 +627,10 @@ await case_('case10 plan.js 状态水源移交', async () => {
 // 11c 子流程 run（parentRunId 非空）不挂钩：runRef 不被覆盖、phase 不动；
 // 11d 旧装配（RunRegistry 不持 tasks）：运行照常，降级路径不崩。
 await case_('case11 scheduler 两钩子 + run-failed 阻塞', async () => {
-  const { RunRegistry, createRunRecord, executeRun } = await import('../src/host/flow/scheduler.js')
-  const { normalizeWorkflow } = await import('../src/host/flow/model.js')
   if (typeof executeRun !== 'function' || typeof RunRegistry !== 'function') {
     throw new Error('scheduler.js 未导出 executeRun / RunRegistry')
   }
-  // 统一执行面：services 只回 null（phase 节点不消费；tool.call 走 NO_TOOLS 失败路径）。
-  const services = { get: () => null }
-  const makeWorkflow = (name, sessionId, nodes) => normalizeWorkflow({ name, sessionId, origin: 'agent-plan', nodes, edges: [], vars: {} })
-  const okNodes = [{ id: 'n_ok', kind: 'phase', title: '起点', pos: { x: 0, y: 0 }, params: {}, onError: 'fail' }]
-  const failNodes = [{ id: 'n_fail', kind: 'tool.call', title: '调用不存在的工具', pos: { x: 0, y: 0 }, params: { name: '不存在工具', argsTemplate: '{}' }, onError: 'fail' }]
-  const runOnce = async (registry, sessionId, nodes, recordId, parentRunId) => {
-    const workflow = makeWorkflow(`流程 ${recordId}`, sessionId, nodes)
-    const record = createRunRecord({
-      id: recordId, workflowId: workflow.id, workflowName: workflow.name, sessionId,
-      ...(parentRunId ? { parentRunId } : {}),
-    })
-    registry.add(record)
-    return executeRun({
-      registry, record, workflow, services,
-      store: registry.state,
-      errors: null,
-      limits: { maxParallel: 1 },
-      logger: () => {},
-      selection: null,
-    })
-  }
+  // 执行面（okNodes/failNodes/runOnce）用模块级共享定义（Task 5 case13 同源复用）。
 
   // 11a 成功路径：attachRun 落 runId（onRunEnd 只补 status，证明 run start 钩子生效），
   // succeeded + plan confirmed → 自动 complete；history 含 attach-run / run-ended。
@@ -719,6 +762,377 @@ await case_('case12 五态覆盖补齐 + /plan/skip 路由 await 守护', async 
   assert.equal(payload.result?.status, 'skipped', `响应体 result 应是解出的 settle 结果，实际 ${JSON.stringify(payload.result)}`)
   assert.equal(payload.plan?.status, 'skipped')
   assert.equal(routeTasks.get('s12r').planRef.planStatus, 'skipped', '路由 skip 也应落任务侧 skipped')
+})
+
+// case13 Task 4 移交①②③：complete 前提守卫反例（11a'）+ 子流程失败计数（W2）
+// + GraphRunner errors 传参守护。
+// 11a'① planStatus 非 confirmed 的任务 run succeeded → phase 仍 active 且
+//        runRef.status='succeeded'。删 onRunEnd 的 planStatus 前提 → 误 complete（红）。
+// 11a'② plan 已 confirmed 但被用户 block 的任务 run succeeded → 不 complete
+//        （phase/blocked 原样，仅 runRef 留痕）。删 onRunEnd 的 phase 前提 → 误
+//        complete（红）；删整个 if 同样红。
+// W2     子流程（parentRunId 非空）的节点硬失败仍计入 noteNodeFailure 计数器：
+//        同节点同错误码第 5 次 → 自动 blocked（kind='node-error'）。把 noteNodeFailure
+//        也按「仅顶层」门禁（与 attach/onRunEnd 同口径）→ 计数恒 0，本断言红。
+// ③      节点硬失败必须记入 error sink（GraphRunner deps 的 errors 传参）——
+//        删 executeRun 里 GraphRunner 的 errors 传参 → record 零调用，本断言红。
+await case_('case13 complete 前提守卫反例 + 子流程失败计数', async () => {
+  if (typeof executeRun !== 'function' || typeof RunRegistry !== 'function') {
+    throw new Error('scheduler.js 未导出 executeRun / RunRegistry')
+  }
+
+  // 11a'① planStatus='adjusted'（用户调整过画布、未最终确认）→ run succeeded 不 complete。
+  {
+    const store = createStubStore()
+    const tasks = createTaskManager({ store, log: () => {} })
+    const registry = new RunRegistry({ tasks })
+    registry.state = store.state
+    await tasks.create('s13a', { objective: '未确认不完成' })
+    await tasks.publish('s13a', { objective: '未确认不完成' })
+    await tasks.settleRound('s13a', { outcome: 'adjusted' })
+    assert.equal(tasks.get('s13a').planRef.planStatus, 'adjusted')
+    const run = await runOnce(registry, 's13a', okNodes, 'run_13a')
+    assert.equal(run.status, 'succeeded')
+    const view = tasks.get('s13a')
+    assert.equal(view.phase, 'active', 'planStatus 非 confirmed 时 run succeeded 不得自动 complete')
+    assert.equal(view.runRef.status, 'succeeded', 'runRef 仍应落 status=succeeded')
+  }
+
+  // 11a'② blocked 任务 run succeeded → 不 complete，原阻塞原因不被覆写。
+  // 序列取「plan 已 confirmed → 用户 block」：planStatus 前提此时为真，唯有相位
+  // 前提能挡住迟到的 run succeeded——删相位前提（M8 形态）本断言即红。
+  {
+    const store = createStubStore()
+    const tasks = createTaskManager({ store, log: () => {} })
+    const registry = new RunRegistry({ tasks })
+    registry.state = store.state
+    await tasks.create('s13b', { objective: '阻塞不发车' })
+    await tasks.publish('s13b', { objective: '阻塞不发车' })
+    await tasks.settleRound('s13b', { outcome: 'confirmed' })
+    assert.equal(tasks.get('s13b').planRef.planStatus, 'confirmed')
+    const blocked = await tasks.block('s13b', { kind: 'user-stop', detail: '用户手动停止' })
+    assert.equal(blocked.ok, true)
+    const blockedRun = await runOnce(registry, 's13b', okNodes, 'run_13b')
+    assert.equal(blockedRun.status, 'succeeded')
+    const view = tasks.get('s13b')
+    assert.equal(view.phase, 'blocked', 'blocked 任务 run succeeded 不得 complete')
+    assert.equal(view.blocked.kind, 'user-stop', '原阻塞原因不得被 run 结果覆写')
+    assert.equal(view.runRef.status, 'succeeded', 'runRef 仍记留痕')
+  }
+
+  // W2 子流程失败计数：parentRunId 非空的 record 不挂钩（runRef 保持 null），
+  // 但其节点硬失败照样计入 node:<nodeId>:<code> 计数器（同写队列、相位守卫生效）。
+  {
+    const store = createStubStore()
+    const tasks = createTaskManager({ store, log: () => {} })
+    const registry = new RunRegistry({ tasks })
+    registry.state = store.state
+    await tasks.create('s13c', { objective: '子流程失败也计数' })
+    await tasks.publish('s13c', { objective: '子流程失败也计数' })
+    for (let i = 1; i <= 4; i += 1) {
+      const subRun = await runOnce(registry, 's13c', failNodes, `run_13c_${i}`, 'run_parent')
+      assert.equal(subRun.status, 'failed')
+      await waitUntil(
+        () => tasks.get('s13c').history.filter((entry) => entry.action === 'node-failure').length >= i,
+        `子流程第 ${i} 次失败计数落盘`,
+      )
+      assert.equal(tasks.get('s13c').phase, 'active', `第 ${i} 次子流程失败（不足 5 次）不得自动阻塞`)
+    }
+    const fifth = await runOnce(registry, 's13c', failNodes, 'run_13c_5', 'run_parent')
+    assert.equal(fifth.status, 'failed')
+    await waitUntil(() => tasks.get('s13c').phase === 'blocked', '同节点同码第 5 次子流程失败自动阻塞')
+    const view = tasks.get('s13c')
+    assert.equal(view.blocked.kind, 'node-error', '子流程失败应喂 node-error 自动阻塞')
+    assert.ok(view.blocked.detail.includes('n_fail'), `detail 应含失败节点，实际：${view.blocked.detail}`)
+    assert.ok(view.blocked.detail.includes('NO_TOOLS'), `detail 应含错误码，实际：${view.blocked.detail}`)
+    assert.equal(view.runRef, null, '子流程 run 不得 attachRun（runRef 保持 null）')
+    const nodeFailures = view.history.filter((entry) => entry.action === 'node-failure')
+    assert.equal(nodeFailures.length, 5, `子流程失败应计入 5 次，实际 ${nodeFailures.length}`)
+  }
+
+  // GraphRunner deps 补传 errors（Task 4 移交③的一行修复的守护）：节点硬失败必须进
+  // error sink。删 executeRun 里 GraphRunner 的 errors 传参 → this.errors 恒
+  // undefined、record 零调用（Task 4 预存问题的失效形态），本断言即红。
+  {
+    const store = createStubStore()
+    const tasks = createTaskManager({ store, log: () => {} })
+    const registry = new RunRegistry({ tasks })
+    registry.state = store.state
+    await tasks.create('s13d', { objective: '错误进 sink' })
+    await tasks.publish('s13d', { objective: '错误进 sink' })
+    const recorded = []
+    const errorSink = { record: (error, context) => { recorded.push({ message: error?.message ?? String(error), nodeId: context?.nodeId, source: context?.source }) } }
+    const failedRun = await runOnce(registry, 's13d', failNodes, 'run_13d', null, errorSink)
+    assert.equal(failedRun.status, 'failed')
+    assert.ok(recorded.length >= 1, '节点失败应记入 error sink（GraphRunner.errors 已传）')
+    assert.ok(recorded.some((item) => item.nodeId === 'n_fail'), `sink 记录应含失败节点，实际 ${JSON.stringify(recorded)}`)
+    assert.equal(recorded[0].source, 'node')
+  }
+})
+
+// case14 /task 路由 + POST /runs phase 启动守卫（Task 5 主体 + Task 4 评审疑虑②裁决）：
+// 路由走真实 taskRoutes/runsRoutes handler；tasks 经 registry.tasks 供给（= index.js
+// 装配形态，Task 5 控制器裁决的取法）。
+// 守卫语义：仅 active 允许发起 run；blocked/complete/disarmed/armed/paused 一律 409；
+// 无任务会话与 tasks 缺失放行（守卫只管已存在任务的相位，不新增发起门槛）。
+await case_('case14 /task 路由 + POST /runs phase 启动守卫', async () => {
+  const { taskRoutes, TASK_ACTIONS } = await import('../src/host/routes/task.js')
+  const { runsRoutes } = await import('../src/host/routes/runs.js')
+  if (typeof taskRoutes !== 'function') throw new Error('routes/task.js 未导出 taskRoutes')
+  if (typeof runsRoutes !== 'function') throw new Error('routes/runs.js 未导出 runsRoutes')
+  assert.deepEqual([...TASK_ACTIONS], ['pause', 'resume', 'block', 'complete', 'clear'], 'action 白名单应恰为五值')
+
+  const store = createPlanStubStore()
+  const tasks = createTaskManager({ store, log: () => {} })
+  const registry = new RunRegistry({ tasks })
+  registry.state = store.state
+  store.state.workflows.push({ id: 'wf_g', name: '守卫流程', updatedAt: '', nodes: [], edges: [], vars: {} })
+  const routes = [
+    ...taskRoutes({ store, registry, log: () => {} }),
+    ...runsRoutes({ store, registry, ctx: { get: () => null }, errors: { record: () => {} }, log: () => {}, effectiveFor: () => ({}) }),
+  ]
+  const postRun = (sessionId) => callRoute(routes, 'POST', '/runs', { body: { workflowId: 'wf_g', sessionId } })
+  const postTask = (action, body) => callRoute(routes, 'POST', '/task/:action', { params: { action }, body })
+  const getTask = (sessionId) => callRoute(routes, 'GET', '/task', { url: new URL(`http://127.0.0.1/api/agent-flow/task?sessionId=${sessionId}`) })
+  const runTerminal = async (runId) => {
+    const record = registry.get(runId)
+    if (!record) throw new Error(`找不到 run ${runId}`)
+    await waitUntil(() => record.status !== 'queued' && record.status !== 'running', `run ${runId} 到达终态`)
+    return record
+  }
+
+  // ── s14_run：active → paused → active → run → blocked → disarmed → active → complete ──
+  await tasks.create('s14_run', { objective: '守卫与动作路由' })
+  await tasks.publish('s14_run', { objective: '守卫与动作路由' })
+
+  const active = await getTask('s14_run')
+  assert.equal(active.status, 200)
+  assert.equal(active.payload.task.phase, 'active', 'GET /task 应回 active 快照')
+  assert.equal(active.payload.task.objective, '守卫与动作路由')
+
+  // 合法相位也要过 CAS：active 上 pause 带过期 revision → REVISION_CONFLICT 并回传当前值
+  const current0 = tasks.get('s14_run').revision
+  assert.ok(current0 > 0, 'revision 应已 > 0')
+  const stalePause = await postTask('pause', { sessionId: 's14_run', expectedRevision: 0 })
+  assert.equal(stalePause.payload.ok, false)
+  assert.equal(stalePause.payload.error, 'REVISION_CONFLICT')
+  assert.equal(stalePause.payload.revision, current0, '冲突应回传当前 revision')
+  assert.equal(tasks.get('s14_run').phase, 'active', 'CAS 失败不得改相位')
+  assert.equal((await postTask('pause', { sessionId: 's14_run' })).payload.task.phase, 'paused')
+
+  // paused → 409（创建前拒绝，不落 run 记录）
+  const runsBeforePaused = registry.list().length
+  const pausedReject = await postRun('s14_run')
+  assert.equal(pausedReject.status, 409, `paused 会话发起 run 应 409，实际 ${pausedReject.status}`)
+  assert.equal(pausedReject.payload.code, 'CONFLICT')
+  assert.equal(registry.list().length, runsBeforePaused, '被拒的 run 不得创建记录')
+
+  // resume 也要过 CAS：paused 上带过期 revision → REVISION_CONFLICT；当期值 → active
+  const staleResume = await postTask('resume', { sessionId: 's14_run', expectedRevision: 0 })
+  assert.equal(staleResume.payload.ok, false)
+  assert.equal(staleResume.payload.error, 'REVISION_CONFLICT')
+  assert.equal(tasks.get('s14_run').phase, 'paused', 'CAS 失败不得改相位')
+  const current1 = tasks.get('s14_run').revision
+  assert.equal((await postTask('resume', { sessionId: 's14_run', expectedRevision: current1 })).payload.task.phase, 'active')
+
+  // active → 放行并落 runRef（run start attachRun）
+  const allowed = await postRun('s14_run')
+  assert.equal(allowed.status, 200, `active 会话发起 run 应 200，实际 ${allowed.status}`)
+  assert.ok(allowed.payload.runId, '应回 runId')
+  const allowedRecord = await runTerminal(allowed.payload.runId)
+  assert.equal(allowedRecord.status, 'succeeded')
+  // record.status='succeeded' 先于 executeRun 尾部的 await onRunEnd 落盘——等任务侧
+  // runRef 更新后再读状态，否则 CAS 基准可能已过期（测试竞态，非实现缺陷）。
+  await waitUntil(() => tasks.get('s14_run').runRef?.status === 'succeeded', 'onRunEnd 落盘')
+  const view = tasks.get('s14_run')
+  assert.equal(view.runRef.runId, allowedRecord.id, 'run start 应 attachRun 落 runId')
+  assert.equal(view.phase, 'active', 'planStatus 未 confirmed → run succeeded 不自动 complete')
+
+  // blocked：block 正常 / block 无 detail 拒（BLOCK_REASON_REQUIRED）/ blocked 上 pause 与 complete 拒
+  const blockedOk = await postTask('block', { sessionId: 's14_run', kind: 'user-stop', detail: '用户在画布点击停止' })
+  assert.equal(blockedOk.payload.ok, true)
+  assert.equal(blockedOk.payload.task.phase, 'blocked')
+  const noDetail = await postTask('block', { sessionId: 's14_run', detail: '' })
+  assert.equal(noDetail.payload.ok, false, '空 detail 必须拒')
+  assert.equal(noDetail.payload.error, 'BLOCK_REASON_REQUIRED')
+  const blockedPause = await postTask('pause', { sessionId: 's14_run' })
+  assert.equal(blockedPause.payload.ok, false)
+  assert.equal(blockedPause.payload.error, 'PHASE_CONFLICT')
+  const blockedComplete = await postTask('complete', { sessionId: 's14_run' })
+  assert.equal(blockedComplete.payload.error, 'PHASE_CONFLICT')
+  const blockedReject = await postRun('s14_run')
+  assert.equal(blockedReject.status, 409, `blocked 会话发起 run 应 409，实际 ${blockedReject.status}`)
+
+  // clear → disarmed（留档不删）；disarmed 上发起 run 同样 409
+  const cleared = await postTask('clear', { sessionId: 's14_run' })
+  assert.equal(cleared.payload.ok, true)
+  assert.equal(cleared.payload.task.phase, 'disarmed')
+  assert.equal(cleared.payload.task.activation, 'disarmed')
+  const disarmedReject = await postRun('s14_run')
+  assert.equal(disarmedReject.status, 409, `disarmed 会话发起 run 应 409，实际 ${disarmedReject.status}`)
+
+  // disarmed 重新武装（publish → active）后 complete → PLAN_NOT_CONFIRMED
+  const reArmed = await tasks.publish('s14_run', { objective: '守卫与动作路由' })
+  assert.equal(reArmed.task.phase, 'active', 'disarmed 应可经 publish 重新武装')
+  const completeTooEarly = await postTask('complete', { sessionId: 's14_run' })
+  assert.equal(completeTooEarly.payload.ok, false)
+  assert.equal(completeTooEarly.payload.error, 'PLAN_NOT_CONFIRMED')
+
+  // confirmed + run succeeded → complete；此后 complete 上发起 run → 409
+  await tasks.settleRound('s14_run', { outcome: 'confirmed' })
+  await tasks.attachRun('s14_run', 'run_14_manual')
+  const ended = await tasks.onRunEnd('s14_run', 'succeeded')
+  assert.equal(ended.task.phase, 'complete')
+  const completeReject = await postRun('s14_run')
+  assert.equal(completeReject.status, 409, `complete 会话发起 run 应 409，实际 ${completeReject.status}`)
+  assert.equal((await getTask('s14_run')).payload.task.phase, 'complete')
+
+  // 未知动作 400 / 空 sessionId 400
+  const unknownAction = await callRoute(routes, 'POST', '/task/:action', { params: { action: 'explode' }, body: { sessionId: 's14_run' } })
+  assert.equal(unknownAction.status, 400)
+  const emptySession = await postTask('pause', { sessionId: '' })
+  assert.equal(emptySession.status, 400, '空 sessionId 应 400')
+
+  // 无任务会话：守卫放行（不新增发起门槛），run 照常跑完
+  const free = await postRun('s14_free')
+  assert.equal(free.status, 200, '无任务会话应放行')
+  assert.equal((await runTerminal(free.payload.runId)).status, 'succeeded')
+
+  // 未知会话 GET /task → { task: null }
+  const none = await getTask('nobody')
+  assert.equal(none.status, 200)
+  assert.equal(none.payload.task, null)
+})
+
+// case15 loopback 全栈冒烟（Task 5 brief Step 4）：经 registerRoutes 的真实 handler
+//（loopback 守卫 + compilePattern + 就绪门 + 路由表）打 GET /plan、GET /task 与
+// POST /task/block——证明新挂载没有破坏旧路由，且守卫默认继承。
+await case_('case15 loopback 全栈冒烟（/plan 与 /task 200）', async () => {
+  const { registerRoutes } = await import('../src/host/routes/index.js')
+  if (typeof registerRoutes !== 'function') throw new Error('routes/index.js 未导出 registerRoutes')
+
+  const store = createPlanStubStore()
+  const tasks = createTaskManager({ store, log: () => {} })
+  const registry = new RunRegistry({ tasks })
+  registry.state = store.state
+  const errors = { record: () => {}, stats: async () => ({}), list: async () => [], clear: async () => {} }
+  const plans = createPlanManager({ store, tasks, errors, log: () => {} })
+  let mounted = null
+  const ctx = { webServer: { register: (entry) => { mounted = entry; return () => {} } } }
+  registerRoutes({
+    ctx,
+    store: { ...store, ready: async () => {} },
+    registry,
+    errors,
+    plans,
+    planFirst: true,
+    planTimeoutMs: () => 1000,
+    logger: () => {},
+  })
+  assert.ok(mounted, 'registerRoutes 应注册 webServer 处理器')
+  const invoke = async (method, path, body) => {
+    const { captured, res } = captureRes()
+    const req = {
+      method,
+      url: path,
+      headers: { host: '127.0.0.1:3080' },
+      socket: { remoteAddress: '127.0.0.1' },
+    }
+    if (body !== undefined) {
+      const payload = Buffer.from(JSON.stringify(body), 'utf8')
+      req[Symbol.asyncIterator] = async function* () { yield payload }
+    }
+    await mounted.handler(req, res)
+    return { status: captured.status, payload: captured.body === '' ? null : JSON.parse(captured.body) }
+  }
+
+  // 非 loopback → 403（守卫默认继承，新挂载不旁路）
+  const { captured, res } = captureRes()
+  await mounted.handler({ method: 'GET', url: '/api/agent-flow/plan', headers: { host: '127.0.0.1:3080' }, socket: { remoteAddress: '10.1.2.3' } }, res)
+  assert.equal(captured.status, 403, '非回环请求应 403')
+
+  // 旧 /plan 仍 200（Task 5 挂载不破坏既有路由）
+  const planRes = await invoke('GET', '/api/agent-flow/plan?sessionId=smoke')
+  assert.equal(planRes.status, 200, `GET /plan 应 200，实际 ${planRes.status}`)
+  assert.ok(planRes.payload.plan, '响应体应含 plan')
+
+  // /task 全栈：创建并 publish 后 GET 200；POST /task/block 200 且 phase=blocked
+  await tasks.create('smoke', { objective: '冒烟' })
+  await tasks.publish('smoke', { objective: '冒烟' })
+  const taskRes = await invoke('GET', '/api/agent-flow/task?sessionId=smoke')
+  assert.equal(taskRes.status, 200, `GET /task 应 200，实际 ${taskRes.status}`)
+  assert.equal(taskRes.payload.task.phase, 'active')
+  const blockRes = await invoke('POST', '/api/agent-flow/task/block', { sessionId: 'smoke', kind: 'user-stop', detail: '冒烟阻塞' })
+  assert.equal(blockRes.status, 200, `POST /task/block 应 200，实际 ${blockRes.status}`)
+  assert.equal(blockRes.payload.ok, true)
+  assert.equal(blockRes.payload.task.phase, 'blocked')
+})
+
+// case16 /export 与 /import 带 tasks（Task 5 brief「导出含 tasks」）：
+// round-trip——导出快照含任务真身；merge 按 sessionId 去重导入、坏条目计数跳过；
+// replace 先清后建（与 profiles/workflows 同口径）。
+await case_('case16 /export 与 /import 带 tasks', async () => {
+  const { dataRoutes } = await import('../src/host/routes/data.js')
+  if (typeof dataRoutes !== 'function') throw new Error('routes/data.js 未导出 dataRoutes')
+
+  const store = createPlanStubStore()
+  const tasks = createTaskManager({ store, log: () => {} })
+  await tasks.create('s16', { objective: '导出导入往返' })
+  await tasks.publish('s16', { objective: '导出导入往返' })
+  await tasks.settleRound('s16', { outcome: 'confirmed' })
+  await tasks.attachRun('s16', 'run_16')
+  await tasks.onRunEnd('s16', 'succeeded')
+  assert.equal(tasks.get('s16').phase, 'complete')
+
+  const routes = dataRoutes({ store, registry: new RunRegistry({ tasks }), ctx: { get: () => null }, errors: { record: () => {} }, log: () => {} })
+  const exported = await callRoute(routes, 'GET', '/export')
+  assert.equal(exported.status, 200)
+  assert.ok(Array.isArray(exported.payload.tasks), '导出应含 tasks 数组')
+  assert.equal(exported.payload.tasks.length, 1, '应导出 1 条任务')
+  assert.equal(exported.payload.tasks[0].phase, 'complete')
+  assert.equal(exported.payload.tasks[0].objective, '导出导入往返')
+
+  // merge：干净快照导入成功；sessionId 去重（同会话第二条不重复）；坏条目计数跳过
+  const target = createPlanStubStore()
+  const targetRoutes = dataRoutes({ store: target, registry: new RunRegistry(), ctx: { get: () => null }, errors: { record: () => {} }, log: () => {} })
+  const imported = await callRoute(targetRoutes, 'POST', '/import', {
+    body: {
+      mode: 'merge',
+      data: {
+        profiles: [],
+        workflows: [],
+        tasks: [
+          exported.payload.tasks[0],
+          { ...exported.payload.tasks[0], revision: 99 },
+          { objective: '没有 sessionId 的坏条目' },
+          'not-an-object',
+        ],
+      },
+    },
+  })
+  assert.equal(imported.status, 200)
+  assert.equal(imported.payload.addedTasks, 1, `应新增 1 条任务，实际 ${imported.payload.addedTasks}`)
+  assert.equal(imported.payload.skippedTasks, 2, `应跳过 2 条坏条目，实际 ${imported.payload.skippedTasks}`)
+  assert.equal(target.state.tasks.length, 1)
+  assert.equal(target.state.tasks[0].phase, 'complete', '导入快照的相位应保留')
+  assert.equal(target.state.tasks[0].id, 't_s16', 'id 不变量 t_<sessionId>')
+  // 导入的任务可被 TaskManager 直接接管（相位机继续可用，不靠重建）
+  const importedTasks = createTaskManager({ store: target, log: () => {} })
+  assert.equal(importedTasks.get('s16').phase, 'complete')
+  assert.equal(importedTasks.get('s16').runRef.runId, 'run_16')
+
+  // replace：先清后建——旧任务被清掉，导入快照重建
+  const stale = createPlanStubStore()
+  const staleTasks = createTaskManager({ store: stale, log: () => {} })
+  await staleTasks.create('s16old', { objective: '将被替换' })
+  await staleTasks.publish('s16old', { objective: '将被替换' })
+  assert.equal(stale.state.tasks.length, 1)
+  const staleRoutes = dataRoutes({ store: stale, registry: new RunRegistry(), ctx: { get: () => null }, errors: { record: () => {} }, log: () => {} })
+  const replaced = await callRoute(staleRoutes, 'POST', '/import', { body: { mode: 'replace', data: { tasks: [exported.payload.tasks[0]] } } })
+  assert.equal(replaced.status, 200)
+  assert.equal(replaced.payload.addedTasks, 1)
+  assert.equal(stale.state.tasks.length, 1, 'replace 后应只剩导入的 1 条')
+  assert.equal(stale.state.tasks[0].sessionId, 's16')
 })
 
 const failed = results.filter((r) => !r.ok)
