@@ -28,6 +28,17 @@ export const NODE_STATUS_MAX_ENTRIES = 100
 /** nodeId/status 单值限长（超长截断，保护持久化文件体积）。 */
 export const NODE_STATUS_VALUE_MAX = 64
 
+/**
+ * block 的 kind/detail 有界上限（Task 5.5 评审必修，与 routes/data.js 导入钳制同口径）：
+ * 写路径此前无上限（实测 15 万字符被接受落盘），而导入快照钳到 kind≤64/detail≤500
+ * ——两侧对齐，钳制放在 TaskManager.block（单一真源：路由 block、Task 8 工具面
+ * block、内部 autoBlock 生成的有界值都不超，恰好同界）。
+ */
+export const BLOCK_KIND_MAX = 64
+
+/** block detail 有界上限（同 routes/data.js 导入口径 500）。 */
+export const BLOCK_DETAIL_MAX = 500
+
 /** settleRound 的 outcome 白名单。 */
 export const SETTLE_OUTCOMES = Object.freeze(['confirmed', 'adjusted', 'skipped', 'timeout', 'replaced'])
 
@@ -383,8 +394,11 @@ export function createTaskManager(options = {}) {
   }))
 
   const block = (sessionId, input = {}, expectedRevision) => enqueue(() => mutateTask(sessionId, expectedRevision, (task) => {
-    const kind = typeof input?.kind === 'string' ? input.kind.trim() : ''
-    const detail = typeof input?.detail === 'string' ? input.detail.trim() : ''
+    // 有界钳制（Task 5.5 评审必修）：写路径与 routes/data.js 导入路径同口径——
+    // kind≤BLOCK_KIND_MAX、detail≤BLOCK_DETAIL_MAX，超长截断而非拒绝（宽容有界，
+    // 与导入快照、objective slice(0,500) 的既有风格一致）。
+    const kind = typeof input?.kind === 'string' ? input.kind.trim().slice(0, BLOCK_KIND_MAX) : ''
+    const detail = typeof input?.detail === 'string' ? input.detail.trim().slice(0, BLOCK_DETAIL_MAX) : ''
     if (kind === '') {
       return { ok: false, error: TASK_ERRORS.VALIDATION, message: 'kind 不能为空' }
     }

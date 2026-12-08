@@ -58,7 +58,18 @@ export function runsRoutes(deps) {
         if (tasks) {
           const taskView = tasks.get(sessionId)
           if (taskView && taskView.phase !== 'active') {
-            writeError(res, 409, new SelectionError('conflict', `任务当前 phase=${taskView.phase}，不能发起运行（仅 active 允许；可先解除阻塞或 resume）`))
+            // 按相位分流提示（Task 5.5 NIT）：旧文案「可先解除阻塞或 resume」对
+            // complete/disarmed 等相位不成立。五相位各一句操作指引；未知相位
+            // 回落兜底句（只报相位，不编造具体操作）。
+            const phaseHint = {
+              blocked: '可先解除阻塞或 resume 后重试',
+              paused: '可 resume 恢复后重试',
+              complete: '当前任务已完成，无需再发起运行',
+              disarmed: '可 publish 重新发起',
+              armed: '请先 publish 发布计划',
+            }
+            const hint = phaseHint[taskView.phase]
+            writeError(res, 409, new SelectionError('conflict', `任务当前 phase=${taskView.phase}，不能发起运行（仅 active 允许${hint ? `；${hint}` : ''}）`))
             return
           }
         }

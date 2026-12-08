@@ -57,7 +57,15 @@ export function taskRoutes(deps) {
         }
         // CAS：缺省不带（迁移期 last-write-wins 兼容，Task 1 brief 口径）；
         // 带值即严格比较，TaskManager 冲突时回传当前 revision 供调用方重试。
-        const expectedRevision = Number.isFinite(Number(body?.expectedRevision)) ? Number(body.expectedRevision) : undefined
+        // 显式判型（Task 5.5 评审必修）：旧写法 Number.isFinite(Number(raw)) 会把
+        // null/''/true 这类「明确表达不带 CAS」的输入 coerce 成 0/1——客户端以
+        // expectedRevision: null 表意时会在 revision>0 的任务上收到伪 REVISION_CONFLICT。
+        // 口径：仅 number/非空 string 参与 CAS，其余（null/''/boolean/对象/缺省）
+        // 一律 undefined = 不带 CAS，保持宽松路径（mutateTask 只比对 !==undefined）。
+        const raw = body?.expectedRevision
+        const expectedRevision = (typeof raw === 'number' || typeof raw === 'string') && String(raw).trim() !== '' && Number.isFinite(Number(raw))
+          ? Number(raw)
+          : undefined
         let result
         if (action === 'pause' || action === 'resume' || action === 'complete' || action === 'clear') {
           result = await tasks[action](sessionId, expectedRevision)

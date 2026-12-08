@@ -4,7 +4,9 @@
 // 五态覆盖补齐（adjusted/replaced 序列）+ /plan/skip 路由 await 守护
 // （Task 3 评审 Issue 1/2 的收敛，均在本文件补断言）+ Task 5 case13 complete 前提
 // 守卫反例（11a'）+ 子流程失败计数（W2）/ case14 /task 路由与 POST /runs phase
-// 启动守卫 / case15 loopback 全栈冒烟 / case16 /export 与 /import 带 tasks）：
+// 启动守卫 / case15 loopback 全栈冒烟 / case16 /export 与 /import 带 tasks；
+// Task 5.5 评审必修并入 case14：expectedRevision 显式判型（null/'' 不带 CAS）、
+// block kind≤64/detail≤500 钳制、POST /runs 409 文案五相位分流（+未知相位回落）：
 // case1-10 是 createTaskManager 的契约测试；case11/case13 走 scheduler.executeRun
 // 真实路径；case14/case16 走 routes/*.js 的 handler 真实路径。
 // 内存 store stub（{ state: { tasks: [] }, mutate }）自足运行（case1-8）；case9 走
@@ -925,6 +927,7 @@ await case_('case14 /task 路由 + POST /runs phase 启动守卫', async () => {
   const pausedReject = await postRun('s14_run')
   assert.equal(pausedReject.status, 409, `paused 会话发起 run 应 409，实际 ${pausedReject.status}`)
   assert.equal(pausedReject.payload.code, 'CONFLICT')
+  assert.ok(pausedReject.payload.error.includes('resume'), `paused 文案应含 resume，实际：${pausedReject.payload.error}`)
   assert.equal(registry.list().length, runsBeforePaused, '被拒的 run 不得创建记录')
 
   // resume 也要过 CAS：paused 上带过期 revision → REVISION_CONFLICT；当期值 → active
@@ -962,6 +965,7 @@ await case_('case14 /task 路由 + POST /runs phase 启动守卫', async () => {
   assert.equal(blockedComplete.payload.error, 'PHASE_CONFLICT')
   const blockedReject = await postRun('s14_run')
   assert.equal(blockedReject.status, 409, `blocked 会话发起 run 应 409，实际 ${blockedReject.status}`)
+  assert.ok(blockedReject.payload.error.includes('解除阻塞'), `blocked 文案应含「解除阻塞」指引，实际：${blockedReject.payload.error}`)
 
   // clear → disarmed（留档不删）；disarmed 上发起 run 同样 409
   const cleared = await postTask('clear', { sessionId: 's14_run' })
@@ -970,6 +974,7 @@ await case_('case14 /task 路由 + POST /runs phase 启动守卫', async () => {
   assert.equal(cleared.payload.task.activation, 'disarmed')
   const disarmedReject = await postRun('s14_run')
   assert.equal(disarmedReject.status, 409, `disarmed 会话发起 run 应 409，实际 ${disarmedReject.status}`)
+  assert.ok(disarmedReject.payload.error.includes('publish'), `disarmed 文案应含 publish 指引，实际：${disarmedReject.payload.error}`)
 
   // disarmed 重新武装（publish → active）后 complete → PLAN_NOT_CONFIRMED
   const reArmed = await tasks.publish('s14_run', { objective: '守卫与动作路由' })
@@ -985,7 +990,14 @@ await case_('case14 /task 路由 + POST /runs phase 启动守卫', async () => {
   assert.equal(ended.task.phase, 'complete')
   const completeReject = await postRun('s14_run')
   assert.equal(completeReject.status, 409, `complete 会话发起 run 应 409，实际 ${completeReject.status}`)
+  assert.ok(completeReject.payload.error.includes('已完成'), `complete 文案应含「已完成」，实际：${completeReject.payload.error}`)
   assert.equal((await getTask('s14_run')).payload.task.phase, 'complete')
+
+  // armed 相位（仅 create 未 publish）→ 409，文案指引「先 publish」
+  await tasks.create('s14_armed', { objective: '只创建未发布' })
+  const armedReject = await postRun('s14_armed')
+  assert.equal(armedReject.status, 409, `armed 会话发起 run 应 409，实际 ${armedReject.status}`)
+  assert.ok(armedReject.payload.error.includes('publish'), `armed 文案应含 publish 指引，实际：${armedReject.payload.error}`)
 
   // 未知动作 400 / 空 sessionId 400
   const unknownAction = await callRoute(routes, 'POST', '/task/:action', { params: { action: 'explode' }, body: { sessionId: 's14_run' } })
@@ -1002,6 +1014,49 @@ await case_('case14 /task 路由 + POST /runs phase 启动守卫', async () => {
   const none = await getTask('nobody')
   assert.equal(none.status, 200)
   assert.equal(none.payload.task, null)
+
+  // ── Task 5.5 评审必修①：expectedRevision 显式判型（null/'' = 不带 CAS）──
+  // 旧 coercion（Number.isFinite(Number(raw))）把 null/'' coerce 成 0，revision>0
+  // 的任务上会回伪 REVISION_CONFLICT——客户端以 expectedRevision:null 表意即中招。
+  // 判型后：仅 number/非空 string 参与 CAS，null/''/boolean/对象/缺省一律宽松路径。
+  const s14noc = 's14_nocas'
+  await tasks.create(s14noc, { objective: 'CAS 宽松路径' })
+  await tasks.publish(s14noc, { objective: 'CAS 宽松路径' })
+  assert.ok(tasks.get(s14noc).revision > 0, '前置：revision 应已 > 0')
+  const casNull = await postTask('pause', { sessionId: s14noc, expectedRevision: null })
+  assert.notEqual(casNull.payload.error, 'REVISION_CONFLICT', 'expectedRevision:null 不得触发 CAS')
+  assert.equal(casNull.payload.ok, true, 'expectedRevision:null 应走宽松路径成功')
+  assert.equal(casNull.payload.task.phase, 'paused')
+  const casEmpty = await postTask('resume', { sessionId: s14noc, expectedRevision: '' })
+  assert.notEqual(casEmpty.payload.error, 'REVISION_CONFLICT', 'expectedRevision:\'\' 不得触发 CAS')
+  assert.equal(casEmpty.payload.ok, true, 'expectedRevision:\'\' 应走宽松路径成功')
+  assert.equal(casEmpty.payload.task.phase, 'active')
+  // 对照组：number 0 仍走严格 CAS（revision>0 → 真冲突），证「null≠0」不是靠一律放行
+  const casZero = await postTask('pause', { sessionId: s14noc, expectedRevision: 0 })
+  assert.equal(casZero.payload.error, 'REVISION_CONFLICT', 'expectedRevision:0 应仍走严格 CAS')
+  assert.equal(casZero.payload.revision, tasks.get(s14noc).revision, '冲突应回传当前 revision')
+
+  // ── Task 5.5 评审必修②：block kind/detail 有界钳制（与 routes/data.js 导入同口径）──
+  // 写路径曾无上限（评审实测 15 万字符落盘）；TaskManager.block 按 kind≤64/detail≤500
+  // 截断（单一真源：路由、Task 8 工具面、自动升级都经此）。
+  const longKind = 'k'.repeat(80)
+  const longDetail = '阻'.repeat(600)
+  const clamped = await postTask('block', { sessionId: s14noc, kind: longKind, detail: longDetail })
+  assert.equal(clamped.payload.ok, true, '超长 kind/detail 应被钳制接受而非拒绝')
+  const clampedView = tasks.get(s14noc)
+  assert.equal(clampedView.blocked.kind.length, 64, `kind 应钳到 64，实际 ${clampedView.blocked.kind.length}`)
+  assert.equal(clampedView.blocked.detail.length, 500, `detail 应钳到 500，实际 ${clampedView.blocked.detail.length}`)
+  assert.ok(clampedView.blocked.detail.startsWith('阻'), '钳制应保留前缀（截断而非丢弃）')
+  // 空 detail 仍拒（钳制不放松「不允许无因阻塞」硬规则）
+  const clampEmptyDetail = await postTask('block', { sessionId: s14noc, kind: 'x', detail: '   ' })
+  assert.equal(clampEmptyDetail.payload.ok, false)
+  assert.equal(clampEmptyDetail.payload.error, 'BLOCK_REASON_REQUIRED')
+
+  // 未知相位回落：非五相位值的任务（直写 store 模拟脏数据）409 且文案只报相位不编造操作
+  store.state.tasks.push({ id: 't_s14_weird', sessionId: 's14_weird', objective: '脏相位', revision: 0, phase: 'weird', roundsStarted: 0, maxRounds: 5, blocked: null, activation: 'armed', planRef: null, runRef: null, history: [] })
+  const weirdReject = await postRun('s14_weird')
+  assert.equal(weirdReject.status, 409, '非 active 相位仍应 409')
+  assert.ok(weirdReject.payload.error.includes('phase=weird'), `未知相位文案应报相位，实际：${weirdReject.payload.error}`)
 })
 
 // case15 loopback 全栈冒烟（Task 5 brief Step 4）：经 registerRoutes 的真实 handler
