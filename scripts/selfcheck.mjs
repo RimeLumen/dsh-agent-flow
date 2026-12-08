@@ -529,7 +529,8 @@ function check(section, label, ok, extra) {
   check(section, '客户端 adoptWorkflow 消费标记', lanesClient.includes('adoptWorkflow') && lanesClient.includes('needsLayout === true'))
   const dragCtx = lanesClient
   check(section, '连线拖拽用内层缩放面坐标（滚动补偿）', !dragCtx.includes('surfaceRef.current.getBoundingClientRect()') && (dragCtx.match(/surfaceInnerRef\.current/g) ?? []).length >= 3)
-  check(section, 'edgeDCached 不再自递归', dragCtx.includes('const d = edgePath(fromRect, toRect, edge, oA, oB)'))
+  // step4 后断言锚点移到引擎 cachedEdgePath（CanvasTab 只剩薄包装）
+  check(section, 'cachedEdgePath 不再自递归（调 edgePath 实算）', readFileSync(join(root, 'src', 'client', '05-engine.js'), 'utf8').includes('const d = edgePath(fromRect, toRect, edge, oA, oB)'))
   // 交互重构（P0/P1）：预览=提交、僵死 customPath 移除、缓存接入、Delete 键、半径统一、手势互斥、换锚高亮、容器跟随、死表清理
   const engineSrc = readFileSync(join(root, 'src', 'client', '05-engine.js'), 'utf8')
   const dictSrc = readFileSync(join(root, 'src', 'client', '02-dict.js'), 'utf8')

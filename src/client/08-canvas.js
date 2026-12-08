@@ -1573,24 +1573,10 @@
       // 此前任何 mutate（拖拽每 move）都换 current 引用，全部边路由作废重算（O(E×路由)/move）。
       // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
       // H2 性能修复：移除 current?.nodes.length 项——增删节点会让未变几何的边缓存全失效（伪失效）。
-      const routeKey = (edge, fromRect, toRect, oA, oB) => [
-        edge.id, edge.fromSide ?? 'right', edge.toSide ?? 'left',
-        Math.round(fromRect.x), Math.round(fromRect.y), Math.round(fromRect.w), Math.round(fromRect.h),
-        Math.round(toRect.x), Math.round(toRect.y), Math.round(toRect.w), Math.round(toRect.h),
-        oA, oB,
-      ].join('|')
+      // Round4 step4：路由键与缓存查找委托引擎纯函数（cache 经 ref 显式传入）
+      const routeKey = (edge, fromRect, toRect, oA, oB) => routeKeyOf(edge, fromRect, toRect, oA, oB)
       const routeCache = routeCacheRef.current
-      const edgeDCached = (fromRect, toRect, edge, oA, oB) => {
-        const key = routeKey(edge, fromRect, toRect, oA, oB)
-        const hit = routeCache.get(key)
-        if (typeof hit === 'string') return hit
-        // 此前写成调用 edgeDCached 自己 → 任何调用即无限递归；缓存 key 相同的前提下
-        // 这里应调用真实的 edgePath 计算并写入缓存。
-        const d = edgePath(fromRect, toRect, edge, oA, oB)
-        routeCache.set(key, d)
-        if (routeCache.size > 4000) routeCache.clear()
-        return d
-      }
+      const edgeDCached = (fromRect, toRect, edge, oA, oB) => cachedEdgePath(routeCache, fromRect, toRect, edge, oA, oB)
 
       // 路由探针：把每条边**实际算出**的路径解析成折线，
       // 检查结构性问题。放在客户端做，避免把路由器在宿主侧再实现一遍（两处实现必然漂移）。

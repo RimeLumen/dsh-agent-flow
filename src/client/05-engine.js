@@ -151,6 +151,29 @@
         ?? (run?.status === 'idle' ? 'idle' : 'pending')
     }
     function edgeStateOf(nodeStatusMap, run, edge) {
+    // Round4 step4：路由缓存簇（原 CanvasTab 内联）
+    // R2.3 失效粒度：key = 边的结构签名——任何 mutate 不再整体作废缓存；
+    // 签名含两端锚点坐标/面/车道偏移，任一变化才重算该边。
+    function routeKeyOf(edge, fromRect, toRect, oA, oB) {
+      return [
+        edge.id, edge.fromSide ?? 'right', edge.toSide ?? 'left',
+        Math.round(fromRect.x), Math.round(fromRect.y), Math.round(fromRect.w), Math.round(fromRect.h),
+        Math.round(toRect.x), Math.round(toRect.y), Math.round(toRect.w), Math.round(toRect.h),
+        oA, oB,
+      ].join('|')
+    }
+    // 缓存路由：cache 显式入参（CanvasTab 持 useRef）；命中直接返回，
+    // 未命中调 edgePath 实算并写入；上限 4000 整体清空（有界防泄漏）。
+    function cachedEdgePath(cache, fromRect, toRect, edge, oA, oB) {
+      const key = routeKeyOf(edge, fromRect, toRect, oA, oB)
+      const hit = cache.get(key)
+      if (typeof hit === 'string') return hit
+      const d = edgePath(fromRect, toRect, edge, oA, oB)
+      cache.set(key, d)
+      if (cache.size > 4000) cache.clear()
+      return d
+    }
+
       if (run?.status === 'idle' && !Object.keys(nodeStatusMap ?? {}).length) return 'idle'
       if (nodeStatusMap?.[edge.from] === 'succeeded' && nodeStatusMap?.[edge.to] === 'running') return 'active'
       if (nodeStatusMap?.[edge.from] === 'succeeded') return 'done'
