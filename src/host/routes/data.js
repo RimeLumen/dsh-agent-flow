@@ -97,9 +97,12 @@ export function dataRoutes(deps) {
           const workflows = Array.isArray(payload.workflows) ? payload.workflows : []
           let addedProfiles = 0
           let addedWorkflows = 0
+          // L8：replace 清全部业务集合（原只清 profiles/workflows，groups/experiences 残留新旧混合数据）
           if (mode === 'replace') {
             state.profiles = []
             state.workflows = []
+            state.groups = []
+            state.experiences = []
           }
           for (const raw of profiles) {
             try {
@@ -111,14 +114,20 @@ export function dataRoutes(deps) {
             } catch {
             }
           }
+          let skippedWorkflows = 0
           for (const raw of workflows) {
-            const workflow = normalizeWorkflow(raw)
-            if (workflow && !state.workflows.some((item) => item.id === workflow.id)) {
-              state.workflows.push(workflow)
-              addedWorkflows += 1
+            try {
+              const workflow = normalizeWorkflow(raw)
+              if (workflow && !state.workflows.some((item) => item.id === workflow.id)) {
+                state.workflows.push(workflow)
+                addedWorkflows += 1
+              }
+            } catch {
+              // L8：坏条目静默丢升级为计数（此前单个坏 workflow 中断整批导入）
+              skippedWorkflows += 1
             }
           }
-          return { addedProfiles, addedWorkflows }
+          return { addedProfiles, addedWorkflows, skippedWorkflows }
         })
         writeJson(res, 200, { ok: true, ...counts })
       },
