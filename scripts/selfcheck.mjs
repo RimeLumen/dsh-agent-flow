@@ -680,10 +680,43 @@ function check(section, label, ok, extra) {
   check(section, '压力场景布局无重叠/路由无穿模/耗时 <1200ms', run.status === 0 && /stress PASS/.test(run.stdout || ''), (run.stdout || '').trim().split(String.fromCharCode(10)).slice(-1)[0] || '')
 }
 
+// ── 19c. 客户端 taskStore 合一（Task 6：activeRun/plan 双 store 并入 taskStore）──
+// 背景：此前 activeRun（runId/status/cursor）与 plan（usePlan 快照）是两个 store、
+// 同一现场两份真相；设计 §5 要求合一后只剩 taskStore + uiState。
+// 断言同时守住 Task 5 的客户端契约（先判 ok 再读 task）与「事件源不变、只换作用 store」。
+// 必须排在 20 门禁元断言之前（REQUIRED_SECTIONS 只可见先执行的段）。
+{
+  const section = 'client-task-merge'
+  const apiShard = readFileSync(join(root, 'src', 'client', '03-api.js'), 'utf8')
+  const panelsShard = readFileSync(join(root, 'src', 'client', '07-panels.js'), 'utf8')
+  const clientSrc = readFileSync(join(root, 'src', 'client.js'), 'utf8')
+  const storeCount = (panelsShard.match(/createStore\(/g) ?? []).length
+  const TASK_FIELDS = ['phase', 'revision', 'roundsStarted', 'maxRounds', 'blocked', 'objective', 'runId', 'planStatus', 'runStatus', 'cursor']
+  check(section, '07-panels 无 createStore({ runId 残留（activeRun 已删）', !panelsShard.includes('createStore({ runId'))
+  check(section, '07-panels 只剩一个 store（uiState）', storeCount === 1, storeCount + ' 个')
+  check(section, 'taskStore 单一真源存在（03-api 创建，其余分片只引用）', apiShard.includes('const taskStore = createStore('))
+  check(section, 'loadTask 先判 ok 再读 task（Task 5 拒绝契约）',
+    apiShard.includes('payload?.ok === false') && apiShard.includes('payload?.task'))
+  check(section, 'run 帧事件作用对象为 taskStore（applyFrame 经 taskStore.set）',
+    apiShard.includes('taskStore.set((prev) => applyFrame(prev, frame))'))
+  check(section, 'plan 状态行改读 taskStore.planStatus',
+    panelsShard.includes('task.planStatus === ') && !panelsShard.includes("plan.status === 'awaiting'"))
+  check(section, 'uiState 保留（合一后仅剩 taskStore + uiState）', panelsShard.includes('const uiState = createStore({ overlayOpen'))
+  check(section, '订阅复用 useStoreValue（未造新订阅机制）',
+    apiShard.includes('function useTask(sessionId)') && apiShard.includes('useStoreValue(taskStore)'))
+  check(section, 'taskStore 字段表十字段齐全',
+    TASK_FIELDS.every((field) => apiShard.includes(field + ':')),
+    TASK_FIELDS.join('/'))
+  check(section, 'run 帧语义载体未丢（cursor/checkpoint/logs）',
+    clientSrc.includes('next.checkpoint = null') && clientSrc.includes('pushLog(state.logs'))
+  check(section, '06-shell/08-canvas 仍可按名引用 activeRun（合一桥未断）',
+    clientSrc.includes('const activeRun = taskStore') && clientSrc.includes('useStoreValue(activeRun)'))
+}
+
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
 {
   const section = 'meta-guard'
-  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard']
+  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge']
   const seen = new Set(results.map((r) => r.section))
   const missing = REQUIRED_SECTIONS.filter((name) => !seen.has(name))
   check(section, '必需 section 全部执行（routing 曾被吞进 4.6KB 注释静默失效）', missing.length === 0, missing.length ? '缺失: ' + missing.join(',') : '')

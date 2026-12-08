@@ -92,6 +92,9 @@
       const [flashKey, setFlashKey] = useState(null)
       const [presetOpen, setPresetOpen] = useState(false)
       const plan = usePlan(sessionId)
+      // Task 6：任务相位单一真源（taskStore）。usePlan 仍供 steps/turn 文本
+      // （TaskView 不带步骤清单，/plan 是 steps 唯一来源）——状态判定改读 task。
+      const task = useTask(sessionId)
       const [hostCaps, setHostCaps] = useState(null)
       useEffect(() => {
         let closed = false
@@ -337,7 +340,7 @@
           ? h('div', { className: 'daf-muted', style: { width: '100%', marginTop: 4 } },
             `⚠ ${t.restartHint}${hostCaps?.version ? `（宿主半版本 ${hostCaps.version}）` : ''}${hostCaps?.archiveSupported === false ? '——归档/恢复功能要重启后才有' : ''}`)
           : null,
-        plan.status === 'awaiting'
+        task.planStatus === 'awaiting'
           ? h('div', { className: 'daf-plan daf-glass', style: { marginTop: 6, width: '100%' } },
             h('div', { className: 'daf-muted' }, `${t.planAsk} · ${(plan.steps ?? []).length} ${t.stepsUnit} · ${t.turnLabel} ${plan.turn ?? 1}`),
             h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
@@ -347,6 +350,8 @@
                   try {
                     await resolvePlan('confirm', sessionId, undefined)
                     setReloadToken((value) => value + 1)
+                    // planStatus 迁到 confirmed：刷新 taskStore，横幅立刻收起
+                    await loadTask(sessionId)
                   } catch (problem) {
                     setError(problem.message)
                   }
@@ -361,6 +366,7 @@
                   try {
                     await resolvePlan('skip', sessionId, undefined)
                     setReloadToken((value) => value + 1)
+                    await loadTask(sessionId)
                   } catch (problem) {
                     setError(problem.message)
                   }
@@ -751,7 +757,11 @@
               h('span', { title: item.message }, `${String(item.message).slice(0, 70)}${item.at ? ` · ${new Date(item.at).toLocaleTimeString('zh-CN')}` : ''}`))))))
     }
 
-    const activeRun = createStore({ runId: null, status: 'idle', cursor: [] })
+    // Task 6 合一桥：activeRun/plan 两个 store 已并入 taskStore（03-api 单一真源）。
+    // 06-shell CanvasTabTitle 与 08-canvas 的 run 帧镜像 effect 仍按名引用本标识符
+    // （本任务不改这两个文件）；引用即引用 taskStore 本身，行为与语义不变。
+    // Task 7 画布渲染迁移到 taskStore 后，本行与 taskStore.status 兼容字段一并删除。
+    const activeRun = taskStore
 
     const uiState = createStore({ overlayOpen: false, sessionId: undefined, mount: 'unknown', mountError: null })
 
