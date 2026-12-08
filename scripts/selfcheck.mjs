@@ -713,6 +713,17 @@ function check(section, label, ok, extra) {
   check(section, 'DICT 双语 key 对称', onlyZh.length === 0, onlyZh.length ? '仅 zh: ' + onlyZh.join(',') : zhKeys.size + ' keys')
 }
 
+// ── 22. 拆分专项 step3 语义守护（nodeStatusOf/edgeStateOf 行为锚点）──
+{
+  const section = 'split-geo'
+  const engine = readFileSync(join(root, 'src', 'client', '05-engine.js'), 'utf8')
+  check(section, 'nodeStatusOf 三段回退链在引擎', engine.includes('function nodeStatusOf(nodeStatusMap, run, id)') && engine.includes("run?.nodes?.[id]?.status"))
+  check(section, 'edgeStateOf 在引擎且内部复用 nodeStatusOf', engine.includes('function edgeStateOf(nodeStatusMap, run, edge)') && engine.includes('nodeStatusOf(nodeStatusMap, run, edge.from)'))
+  const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
+  check(section, 'CanvasTab 侧只剩薄包装（无内联状态机）', canvas.includes('const statusOf = (id) => nodeStatusOf(nodeStatusMap, run, id)') && canvas.includes('const edgeState = (edge) => edgeStateOf(nodeStatusMap, run, edge)'))
+  check(section, 'CanvasTab 无残留内联 ?? run.nodes 三段链', !/const statusOf = \(id\) => nodeStatusMap\[id\]/.test(canvas))
+}
+
 // ── 汇总 ──
 const bySection = new Map()
 for (const r of results) {

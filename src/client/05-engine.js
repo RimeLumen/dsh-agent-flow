@@ -144,6 +144,25 @@
       return orderByLayer(workflow).filter((node) => !node.parentId)
     }
     function childrenByParentOf(nodes) {
+    // Round4 step3：运行状态判定纯函数（原 CanvasTab 闭包，依赖 nodeStatusMap/run 两个入参）
+    function nodeStatusOf(nodeStatusMap, run, id) {
+      return (nodeStatusMap ?? {})[id]
+        ?? run?.nodes?.[id]?.status
+        ?? (run?.status === 'idle' ? 'idle' : 'pending')
+    }
+    function edgeStateOf(nodeStatusMap, run, edge) {
+      if (run?.status === 'idle' && !Object.keys(nodeStatusMap ?? {}).length) return 'idle'
+      if (nodeStatusMap?.[edge.from] === 'succeeded' && nodeStatusMap?.[edge.to] === 'running') return 'active'
+      if (nodeStatusMap?.[edge.from] === 'succeeded') return 'done'
+      if (nodeStatusMap?.[edge.from] === 'failed') return 'dead'
+      const source = run?.nodes?.[edge.from]
+      if ((run?.traversals?.[edge.id] ?? 0) > 0) {
+        return nodeStatusOf(nodeStatusMap, run, edge.from) === 'succeeded' ? 'done' : 'active'
+      }
+      if (source && ['succeeded', 'skipped', 'failed', 'cancelled'].includes(source.status)) return 'dead'
+      return 'idle'
+    }
+
       const map = new Map()
       for (const node of Array.isArray(nodes) ? nodes : []) {
         const pid = node.parentId
