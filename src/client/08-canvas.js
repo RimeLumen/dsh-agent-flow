@@ -1329,22 +1329,13 @@
         return 'idle'
       }
 
-      const steps = useMemo(() => orderByLayer(current).filter((node) => !node.parentId), [current])
+      const steps = useMemo(() => topLevelNodes(current), [current])
       const checkpoint = run.checkpoint
 
       // R2.2 预聚合：parentId→children 一次 O(N) 建 Map，rectOfNode/childrenOf 查表 O(1)
       //（此前 childCountOf 每次 filter 全节点，被 allRects/nodesView 逐节点调用 → 每渲染 O(N²)）
-      const childrenByParent = useMemo(() => {
-        const map = new Map()
-        for (const node of current?.nodes ?? []) {
-          const pid = node.parentId
-          if (!pid) continue
-          if (!map.has(pid)) map.set(pid, [])
-          map.get(pid).push(node)
-        }
-        for (const list of map.values()) list.sort((a, b) => (Number(a.pos?.y) || 0) - (Number(b.pos?.y) || 0))
-        return map
-      }, [current])
+      // Round4 step2：聚合计算委托引擎 childrenByParentOf（R2.2 语义原样保留：y 排序 + O(1) 查表）
+      const childrenByParent = useMemo(() => childrenByParentOf(current?.nodes), [current])
       const childCountOf = (id) => childrenByParent.get(id)?.length ?? 0
       const rectOfNode = (node) => rectOf(node, childCountOf(node.id))
       const childrenOf = (id) => childrenByParent.get(id) ?? []

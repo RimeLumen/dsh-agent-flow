@@ -140,6 +140,21 @@
       }
     }
     function laneRankOf(lanes) {
+    function topLevelNodes(workflow) {
+      return orderByLayer(workflow).filter((node) => !node.parentId)
+    }
+    function childrenByParentOf(nodes) {
+      const map = new Map()
+      for (const node of Array.isArray(nodes) ? nodes : []) {
+        const pid = node.parentId
+        if (!pid) continue
+        if (!map.has(pid)) map.set(pid, [])
+        map.get(pid).push(node)
+      }
+      for (const list of map.values()) list.sort((a, b) => (Number(a.pos?.y) || 0) - (Number(b.pos?.y) || 0))
+      return map
+    }
+
       const list = Array.isArray(lanes) ? lanes : []
       return new Map(list.flatMap((lane, laneIndex) => (Array.isArray(lane?.nodeIds) ? lane.nodeIds : []).map((id) => [id, laneIndex])))
     }
