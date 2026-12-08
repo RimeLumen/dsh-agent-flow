@@ -1,6 +1,7 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
 import { ERROR_CODES, FlowError } from './errors.js'
 import { NODE_KINDS, normalizeWorkflow, missingReliesOnRefs, clonePlain } from './flow/model.js'
+import { DEFAULT_PREFS, clampPref } from './store.js'
 
 export const PLAN_STATUS = Object.freeze({
   IDLE: 'idle',
@@ -221,12 +222,93 @@ export function stepsToWorkflow(input, context = {}) {
 export function createPlanManager(deps) {
   const { store } = deps
   const log = typeof deps.log === 'function' ? deps.log : () => {}
+  // 状态水源移交（任务管理重构 Task 3 / design §5）：任务生命周期真源是
+  // TaskManager（phase/revision/轮次/阻塞/持久化），plans Map 退化为「本轮
+  // awaiting 工作区」——steps 快照、waiters、turn。两者分工：
+  //   publish / publishIntoLane → tasks.publish（无任务则顺带 create，否则续轮）
+  //   settle                   → 先 tasks.settleRound 落状态，再 splice waiters
+  // tasks 缺省（旧装配、未接线的单测）时所有 task 接线静默跳过：publish 返回值
+  // task 为 null，其余行为与移交前逐字一致。
+  const tasks = deps.tasks && typeof deps.tasks.publish === 'function' ? deps.tasks : null
 
   const plans = new Map()
 
   const keyOf = (sessionId) => sessionId || 'global'
 
   const read = (sessionId) => plans.get(keyOf(sessionId)) ?? null
+
+  // plan 侧 settle 状态 → TaskManager settleRound outcome（取值与
+  // task.js SETTLE_OUTCOMES 对齐；IDLE/AWAITING 不是轮次结论，不映射）。
+  const SETTLE_OUTCOME_BY_STATUS = Object.freeze({
+    [PLAN_STATUS.CONFIRMED]: 'confirmed',
+    [PLAN_STATUS.ADJUSTED]: 'adjusted',
+    [PLAN_STATUS.SKIPPED]: 'skipped',
+    [PLAN_STATUS.TIMEOUT]: 'timeout',
+    [PLAN_STATUS.REPLACED]: 'replaced',
+  })
+
+  /** maxRounds 单一真源：prefs.taskMaxRounds 经 clampPref 钳制（M11），缺省 50。 */
+  const taskMaxRounds = () => clampPref('taskMaxRounds', store.state?.prefs?.taskMaxRounds, DEFAULT_PREFS.taskMaxRounds)
+
+  /**
+   * publish 的 task 接线（Task 3）：无任务则顺带 create，否则续轮。
+   * objective 取本轮画布名；无标题的续轮沿用原 objective——不拿「本轮流程
+   * HH:mm:ss」这类时间戳覆写已确立的目标。任务侧拒绝（blocked 后 publish 的
+   * PHASE_CONFLICT 等）只留痕不抛出：画布发布是主路径，等待方不能被任务
+   * 相位冲突卡死；轮次是否消耗由 TaskManager 的迁移矩阵决定。
+   */
+  async function publishTaskRound(sessionId, workflowName, input) {
+    if (!tasks) return null
+    const existing = tasks.get(sessionId) ?? null
+    const titled = typeof input?.title === 'string' && input.title.trim() !== '' ? input.title.trim().slice(0, 500) : ''
+    const objective = titled !== ''
+      ? titled
+      : (existing?.objective ?? (typeof workflowName === 'string' && workflowName !== '' ? workflowName : '本轮流程'))
+    try {
+      const result = await tasks.publish(sessionId, {
+        objective,
+        maxRounds: taskMaxRounds(),
+        ...(input?.nodeStatus && typeof input.nodeStatus === 'object' && !Array.isArray(input.nodeStatus) ? { nodeStatus: input.nodeStatus } : {}),
+      })
+      if (!result.ok) {
+        log(`task publish 未受理（session ${sessionId || '(none)'}）：${result.error ?? 'unknown'}${result.message ? ` — ${result.message}` : ''}`)
+        return null
+      }
+      return result.task
+    } catch (error) {
+      log(`task publish 异常（session ${sessionId || '(none)'}）：${error?.message ?? error}`)
+      return null
+    }
+  }
+
+  /**
+   * settle 的 task 接线（Task 3）：把本轮结论（confirmed/adjusted/skipped/
+   * timeout/replaced）落成 task.planRef.planStatus。awaiting 超时同样经此
+   * 落 outcome='timeout'，计入 TaskManager 的 await-timeout 计数器（5 轮自动
+   * 阻塞，阈值见 task.js AUTO_BLOCK_ROUNDS）。
+   * 任务侧拒绝（complete/disarmed 终态守卫、自动阻塞升级）只留痕：画布侧
+   * settle 的硬语义是「waiters 必解」，等待方不能因任务相位冲突永远挂起。
+   */
+  async function settleTaskRound(sessionId, status, extra) {
+    if (!tasks) return null
+    const outcome = SETTLE_OUTCOME_BY_STATUS[status]
+    if (!outcome) return null
+    try {
+      const result = await tasks.settleRound(sessionId, {
+        outcome,
+        ...(typeof extra?.reason === 'string' && extra.reason.trim() !== '' ? { reason: extra.reason.trim().slice(0, 500) } : {}),
+        ...(extra?.nodeStatus && typeof extra.nodeStatus === 'object' && !Array.isArray(extra.nodeStatus) ? { nodeStatus: extra.nodeStatus } : {}),
+      })
+      if (!result.ok) {
+        log(`task settleRound 未受理（session ${sessionId || '(none)'}，${status}）：${result.error ?? 'unknown'}${result.message ? ` — ${result.message}` : ''}`)
+        return null
+      }
+      return result.task
+    } catch (error) {
+      log(`task settleRound 异常（session ${sessionId || '(none)'}，${status}）：${error?.message ?? error}`)
+      return null
+    }
+  }
 
   // 子代理泳道追加（用户指令②）：本会话存在 inherit 画布时，flow_plan 的产出
   // 追加到该画布的 sub 泳道（每轮替换 sub 内容，父级 main 泳道永保留）。
@@ -315,7 +397,9 @@ export function createPlanManager(deps) {
     }
     plans.set(keyOf(sessionId), plan)
     log(`plan appended into lane for session ${sessionId || '(none)'} turn ${turn} (workflow ${saved.id}, +${built.workflow.nodes.length} nodes)`)
-    return { plan, workflow: saved }
+    // 状态水源移交：泳道发布同样续一轮任务轮次（任务无会话区分，画布泳道只是呈现）。
+    const task = await publishTaskRound(sessionId, built.workflow.name, input)
+    return { plan, workflow: saved, task }
   }
 
   async function publish(sessionId, input) {
@@ -323,7 +407,11 @@ export function createPlanManager(deps) {
     if (inherited) return publishIntoLane(inherited, sessionId, input)
     const previous = read(sessionId)
     if (previous && previous.waiters.length > 0) {
-      settle(sessionId, PLAN_STATUS.REPLACED, { reason: '被本轮的新计划替换' })
+      // REPLACED 也走 settle（Task 3）：先 tasks.settleRound({outcome:'replaced'})
+      // 再解旧等待方。此处不 await——settleTaskRound 对 tasks.settleRound 的
+      // enqueue 是同步发生的（async 体首 await 前执行完），写队列顺序因此保证
+      // 「replaced 落盘 → 新 publish 续轮」；await 只会平白拖慢发布路径。
+      void settle(sessionId, PLAN_STATUS.REPLACED, { reason: '被本轮的新计划替换' }).catch(() => {})
     }
     const turn = (previous?.turn ?? 0) + 1
     const adopted = previous?.workflowId
@@ -358,12 +446,21 @@ export function createPlanManager(deps) {
     }
     plans.set(keyOf(sessionId), plan)
     log(`plan published for session ${sessionId || '(none)'} turn ${turn} (${index.length} steps, workflow ${saved.id})`)
-    return { plan, workflow: saved }
+    // 状态水源移交：无任务则 create，否则续轮。画布落盘之后才落任务状态——
+    // 任务侧的 planRef 只描述「已发布的画布」，画布写失败时不该留下轮次。
+    const task = await publishTaskRound(sessionId, workflow.name, input)
+    return { plan, workflow: saved, task }
   }
 
-  function settle(sessionId, status, extra = {}) {
+  // 状态水源移交（Task 3）：settle 现为 async——先 await tasks.settleRound 把
+  // 本轮结论落进任务状态（revision++、planRef.planStatus、await-timeout 计数），
+  // 再 splice waiters 解等待。顺序不可反：反了等待方会在 settleRound 落盘前
+  // 读到旧状态（planStatus 还是上一轮的），「确认后立即查任务」会读到陈旧相位。
+  // 任务侧拒绝只留痕不中断（见 settleTaskRound）——waiters 必解是硬语义。
+  async function settle(sessionId, status, extra = {}) {
     const plan = read(sessionId)
     if (!plan) return null
+    await settleTaskRound(sessionId, status, extra)
     plan.status = status
     plan.updatedAt = new Date().toISOString()
     const waiters = plan.waiters.splice(0, plan.waiters.length)
@@ -425,6 +522,8 @@ export function createPlanManager(deps) {
     return settle(sessionId, adjusted ? PLAN_STATUS.ADJUSTED : PLAN_STATUS.CONFIRMED)
   }
 
+  // skip 返回 Promise（settle 现为 async）：调用方必须 await，否则拿到的是
+  // Promise 而非 settle 结果，且任务侧 skipped 落盘会与响应竞态。
   function skip(sessionId, reason) {
     return settle(sessionId, PLAN_STATUS.SKIPPED, { reason })
   }
@@ -450,8 +549,14 @@ export function createPlanManager(deps) {
         else signal.addEventListener('abort', onAbort, { once: true })
       }
       timer = setTimeout(() => {
-        const result = settle(sessionId, PLAN_STATUS.TIMEOUT, { reason: `等待确认超过 ${waitMs}ms` })
-        if (result === null) resolve({ status: PLAN_STATUS.TIMEOUT, turn: plan.turn, workflowId: plan.workflowId })
+        // 超时结论同样经 settle 落任务状态（outcome='timeout' 计入 await-timeout
+        // 计数器，5 轮自动阻塞）。settle 现为 async：无 plan 时它返回 null，
+        // 此时自行解等待（plan 已被 LRU 淘汰等边界），返回值/异常都不是错误路径。
+        void settle(sessionId, PLAN_STATUS.TIMEOUT, { reason: `等待确认超过 ${waitMs}ms` })
+          .then((result) => {
+            if (result === null) resolve({ status: PLAN_STATUS.TIMEOUT, turn: plan.turn, workflowId: plan.workflowId })
+          })
+          .catch(() => resolve({ status: PLAN_STATUS.TIMEOUT, turn: plan.turn, workflowId: plan.workflowId }))
       }, waitMs)
     })
   }

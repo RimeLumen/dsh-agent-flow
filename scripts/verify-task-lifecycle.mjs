@@ -1,9 +1,12 @@
-// 任务生命周期九例验证（Task 1 八例 + Task 2 case9 真实 Store 轨；Task 3/4 已预留在
-// case10/11，避免撞车）：createTaskManager 的契约测试。
+// 任务生命周期十例验证（Task 1 八例 + Task 2 case9 真实 Store 轨 + Task 3 case10
+// plan.js 状态水源移交：经 plans.publish/settle 的 publish→settle 路径断言
+// revision/roundsStarted 递增、awaiting 由 task.planRef.planStatus 承载；
+// case11 预留给 Task 4 scheduler 钩子，避免撞车）：
+// case1-10 是 createTaskManager 的契约测试。
 // 内存 store stub（{ state: { tasks: [] }, mutate }）自足运行（case1-8）；case9 走
 // 真实 Store（progress.md pre-flight：case5 保留 stub、case9 用真 Store，双轨）。
 // store.mutate 是异步的（真实 Store 同语义），故所有任务操作统一 await。
-// 退出码 0 = 9/9 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 5 的
+// 退出码 0 = 10/10 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 5 的
 // selfcheck task-lifecycle 守护段与 Task 9 的提交链引用它；自身不注册进 selfcheck）。
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -20,6 +23,20 @@ try {
 }
 if (typeof createTaskManager !== 'function') {
   console.error('FAIL createTaskManager is not a function')
+  process.exit(1)
+}
+
+// case10 需要 plan.js 的 createPlanManager（Task 3 状态水源移交的被测对象）。
+// 红态：plan.js 未注入 tasks 时 createPlanManager 存在但不返回 task 视图，
+// case10 首条断言即红（与 brief Step 2 预期一致）。
+let createPlanManager
+try {
+  ({ createPlanManager } = await import('../src/host/plan.js'))
+} catch (error) {
+  console.error(`[red] 导入 src/host/plan.js 失败：${error?.message ?? error}`)
+}
+if (typeof createPlanManager !== 'function') {
+  console.error('FAIL createPlanManager is not a function')
   process.exit(1)
 }
 
@@ -389,6 +406,149 @@ await case_('case9 真实 Store 迁移 + taskMaxRounds pref', async () => {
   } finally {
     rmSync(dirA, { recursive: true, force: true })
   }
+})
+
+// case10 plan.js 状态水源移交（Task 3）：经 plans.publish/settle 的路径断言
+// ① publish 无任务则 create（否则续轮）并返回 task: TaskView——revision 递增、
+//    roundsStarted 递增、phase active；
+// ② awaiting 状态由 task.planRef.planStatus 承载：confirm → 'confirmed'（等待方
+//    解等待时已能读到新状态——先落任务状态、后解 waiter，顺序不可反）；
+// ③ awaiting 超时落 settleRound({outcome:'timeout'}) 计数（planStatus='timeout'，
+//    单次超时不自动阻塞）；
+// ④ publishIntoLane（inherit 画布 sub 泳道）同样落任务状态；
+// ⑤ 未注入 tasks 的旧装配行为不变（task 为 null）；
+// ⑥ 任务侧拒绝（blocked 后 publish 被 TaskManager 拒）不破坏画布发布、不消耗轮次；
+// ⑦ skip 路径（/plan/skip 路由消费）解出 settle 结果而非 Promise，任务侧落 skipped。
+await case_('case10 plan.js 状态水源移交', async () => {
+  // plan.js 与 task.js 共用一个 store stub（真实装配里也是同一个 Store）：
+  // plans 读写 state.workflows，tasks 读写 state.tasks。
+  // mutate 回传 fn 的返回值（与真实 Store.mutate 同语义）——plan.js 的 publish/
+  // publishIntoLane 都消费这个返回值拿 saved workflow。
+  function createPlanStubStore() {
+    const store = {
+      state: { tasks: [], workflows: [] },
+      mutate: async (fn) => fn(store.state),
+    }
+    return store
+  }
+
+  // ① 无任务则 create：publish 前不预建任务；maxRounds 走 prefs（缺省钳到 50）。
+  const store = createPlanStubStore()
+  const tasks = createTaskManager({ store, log: () => {} })
+  const plans = createPlanManager({ store, tasks, log: () => {} })
+  const first = await plans.publish('s10', { title: '接线验证', steps: [{ title: '第一步' }, { title: '第二步' }] })
+  assert.ok(first.task, 'publish 应返回 task: TaskView')
+  assert.equal(first.task.phase, 'active', 'publish 后任务应 active')
+  assert.equal(first.task.roundsStarted, 1, '首轮 roundsStarted 应为 1')
+  assert.equal(first.task.revision, 1, '首轮 revision 应为 1')
+  assert.equal(first.task.planRef.turn, 1, 'planRef.turn 应记轮次')
+  assert.equal(first.task.maxRounds, 50, 'prefs 缺省时 maxRounds 应钳到 50')
+  assert.equal(first.plan.status, 'awaiting', '画布侧仍是 awaiting（工作区语义保留）')
+  assert.equal(store.state.workflows.length, 1, '工作流应落盘')
+  assert.equal(store.state.tasks.length, 1, '任务应随 publish 顺带创建')
+
+  // ①a maxRounds 经 prefs.taskMaxRounds 钳制（Task 2 遗留①：50 双真源在
+  // Task 3 收敛——plan.js 是 pref→maxRounds 的唯一接线点；[1,500] 钳制口径）。
+  const prefStore = createPlanStubStore()
+  prefStore.state.prefs = { taskMaxRounds: 7 }
+  const prefTasks = createTaskManager({ store: prefStore, log: () => {} })
+  const prefPlans = createPlanManager({ store: prefStore, tasks: prefTasks, log: () => {} })
+  const prefFirst = await prefPlans.publish('s10p', { title: 'pref 接线', steps: [{ title: '步骤' }] })
+  assert.equal(prefFirst.task.maxRounds, 7, 'prefs.taskMaxRounds=7 应灌进任务 maxRounds')
+  const clampStore = createPlanStubStore()
+  clampStore.state.prefs = { taskMaxRounds: 99999 }
+  const clampTasks = createTaskManager({ store: clampStore, log: () => {} })
+  const clampPlans = createPlanManager({ store: clampStore, tasks: clampTasks, log: () => {} })
+  const clampFirst = await clampPlans.publish('s10clamp', { title: '钳制', steps: [{ title: '步骤' }] })
+  assert.equal(clampFirst.task.maxRounds, 500, '超上限的 taskMaxRounds 应钳到 500')
+
+  // ①b 续轮：同会话第二轮 revision/roundsStarted 递增（不重复 create）。
+  const second = await plans.publish('s10', { title: '接线验证·第二轮', steps: [{ title: '第一步' }] })
+  assert.equal(second.task.roundsStarted, 2, '第二轮 roundsStarted 应为 2')
+  assert.equal(second.task.revision, 2, '第二轮 revision 应为 2')
+  assert.equal(second.task.phase, 'active')
+  assert.equal(store.state.tasks.length, 1, '续轮不得重复创建任务')
+
+  // ② confirm 路径：waiter 先挂起，confirm 解等待——解等待时任务状态已落
+  // （顺序反了会让等待方读到旧 planStatus）。
+  const waiter = plans.waitFor('s10', 5000).then((result) => ({ result, view: tasks.get('s10') }))
+  await plans.confirm('s10')
+  const { result: confirmed, view: viewAtRelease } = await waiter
+  assert.equal(confirmed.status, 'confirmed')
+  assert.equal(viewAtRelease.planRef.planStatus, 'confirmed', '等待方解等待时应读到新 planStatus（先落后解）')
+  assert.equal(viewAtRelease.revision, 3, 'confirm 应计一次 revision')
+  assert.equal(tasks.get('s10').planRef.planStatus, 'confirmed')
+
+  // ③ awaiting 超时：settleRound({outcome:'timeout'}) 计数（planStatus 承载，
+  // 单次超时不自动阻塞——自动阻塞阈值 5 轮，见 case3）。
+  const timeoutResult = await plans.waitFor('s10', 30)
+  assert.equal(timeoutResult.status, 'timeout')
+  const afterTimeout = tasks.get('s10')
+  assert.equal(afterTimeout.planRef.planStatus, 'timeout', 'awaiting 超时应落 outcome=timeout')
+  assert.equal(afterTimeout.phase, 'active', '单次超时不得自动阻塞')
+  assert.equal(afterTimeout.revision, 4, 'timeout settle 应计一次 revision')
+
+  // ④ publishIntoLane：inherit 画布（sub 泳道追加）同样落任务状态。
+  const laneStore = createPlanStubStore()
+  laneStore.state.workflows.push({
+    id: 'wf_inherit',
+    sessionId: 's10l',
+    origin: 'inherit',
+    archivedAt: null,
+    name: '父级画布',
+    mode: 'task',
+    layout: 'chain',
+    nodes: [{ id: 'n_main', kind: 'agent.task', title: '父步骤', pos: { x: 0, y: 0 }, params: {}, onError: 'fail' }],
+    edges: [],
+    lanes: [{ id: 'main', label: '父级', nodeIds: ['n_main'] }],
+    turn: 3,
+  })
+  const laneTasks = createTaskManager({ store: laneStore, log: () => {} })
+  const lanePlans = createPlanManager({ store: laneStore, tasks: laneTasks, log: () => {} })
+  const lane = await lanePlans.publish('s10l', { title: '泳道轮', steps: [{ title: '子步骤' }] })
+  assert.ok(lane.task, 'publishIntoLane 也应返回 task: TaskView')
+  assert.equal(lane.task.roundsStarted, 1)
+  assert.equal(lane.task.phase, 'active')
+  const inherit = laneStore.state.workflows.find((item) => item.id === 'wf_inherit')
+  assert.ok(inherit.lanes.some((item) => item.id === 'sub'), 'sub 泳道应已追加')
+  assert.ok(inherit.nodes.some((node) => node.id !== 'n_main'), '父级节点之外应追加本轮节点')
+
+  // ⑤ 旧装配（未注入 tasks）行为不变：publish 正常返回，task 为 null。
+  const bareStore = createPlanStubStore()
+  const barePlans = createPlanManager({ store: bareStore, log: () => {} })
+  const bare = await barePlans.publish('s10bare', { title: '无 tasks 注入', steps: [{ title: '步骤' }] })
+  assert.equal(bare.task, null, '未注入 tasks 时 task 应为 null')
+  assert.equal(bare.plan.status, 'awaiting', '未注入 tasks 时画布侧行为不变')
+  const bareSettled = await barePlans.confirm('s10bare')
+  assert.equal(bareSettled.status, 'confirmed', '未注入 tasks 时 confirm 仍照常')
+
+  // ⑥ 任务侧拒绝不破坏画布语义：blocked 后 tasks.publish 被拒（PHASE_CONFLICT），
+  // 画布照发、轮次不消耗、任务保持 blocked。
+  const blockedStore = createPlanStubStore()
+  const blockedTasks = createTaskManager({ store: blockedStore, log: () => {} })
+  const blockedPlans = createPlanManager({ store: blockedStore, tasks: blockedTasks, log: () => {} })
+  await blockedTasks.create('s10c', { objective: '阻塞后仍要发布' })
+  await blockedTasks.publish('s10c', { objective: '阻塞后仍要发布' })
+  const blocked = await blockedTasks.block('s10c', { kind: 'user-stop', detail: '用户手动停止' })
+  assert.equal(blocked.ok, true)
+  const afterBlock = await blockedPlans.publish('s10c', { title: '阻塞后的本轮', steps: [{ title: '继续试试' }] })
+  assert.equal(afterBlock.plan.status, 'awaiting', '任务侧拒绝不得阻断画布发布')
+  assert.equal(afterBlock.task, null, '被拒的 publish 无 task 视图')
+  const blockedView = blockedTasks.get('s10c')
+  assert.equal(blockedView.phase, 'blocked')
+  assert.equal(blockedView.roundsStarted, 1, '被拒的 publish 不得消耗轮次')
+
+  // ⑦ skip 路径（/plan/skip 路由消费）：settle 现为 async，返回值必须是
+  // 解出来的 settle 结果而非 Promise；任务侧落 planStatus='skipped'。
+  const skipStore = createPlanStubStore()
+  const skipTasks = createTaskManager({ store: skipStore, log: () => {} })
+  const skipPlans = createPlanManager({ store: skipStore, tasks: skipTasks, log: () => {} })
+  await skipPlans.publish('s10s', { title: '跳过演示', steps: [{ title: '步骤' }] })
+  const skipped = await skipPlans.skip('s10s', '用户选择跳过')
+  assert.equal(typeof skipped, 'object', 'skip 应解出 settle 结果对象（不是 Promise）')
+  assert.equal(skipped.status, 'skipped')
+  assert.equal(skipPlans.describe('s10s').status, 'skipped', '画布侧状态应已置 skipped')
+  assert.equal(skipTasks.get('s10s').planRef.planStatus, 'skipped', '任务侧应落 planStatus=skipped')
 })
 
 const failed = results.filter((r) => !r.ok)

@@ -71,7 +71,10 @@ export function planRoutes(deps) {
           return
         }
         const sessionId = readString(body, 'sessionId')
-        const result = deps.plans.skip(sessionId, readString(body, 'reason') || '用户选择跳过')
+        // await 不可省：Task 3 起 settle 为 async（先 tasks.settleRound 落任务
+        // 状态再解等待方）。少了 await，响应体里的 result 会是一个 Promise
+        // （JSON 序列化成 {}），且 skipped 落盘会与 describe 竞态。
+        const result = await deps.plans.skip(sessionId, readString(body, 'reason') || '用户选择跳过')
         writeJson(res, 200, { ok: true, result, plan: deps.plans.describe(sessionId) })
       },
     },
