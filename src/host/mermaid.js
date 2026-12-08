@@ -7,7 +7,14 @@ export function toMermaid(workflow) {
   if (!workflow || !Array.isArray(workflow.nodes)) return 'flowchart TD\n'
   const lines = ['flowchart TD']
   const phases = Array.isArray(workflow.phases) ? workflow.phases : []
-  const childrenOfPhase = (phaseId) => workflow.nodes.filter((node) => node.phaseId === phaseId)
+  // M3：阶段→子节点 预建索引（原每 phase 一次全表 filter = O(P×N)）
+  const childrenIndex = new Map()
+  for (const node of workflow.nodes) {
+    if (typeof node.phaseId !== 'string') continue
+    if (!childrenIndex.has(node.phaseId)) childrenIndex.set(node.phaseId, [])
+    childrenIndex.get(node.phaseId).push(node)
+  }
+  const childrenOfPhase = (phaseId) => childrenIndex.get(phaseId) ?? []
   const nodeLine = (node) => `  ${mId(node.id)}["${esc(node.title)}"]`
   const defined = new Set()
 
@@ -56,6 +63,7 @@ function parseNodeToken(token) {
 export function fromMermaid(text, options = {}) {
   const issues = []
   const nodes = []
+  const nodesById = new Map()
   const edges = []
   const phases = []
   const nodeTitle = new Map()
@@ -91,10 +99,11 @@ export function fromMermaid(text, options = {}) {
         if (!nodeTitle.has(item.id)) {
           nodeTitle.set(item.id, item.title)
           nodes.push({ id: item.id, kind: 'agent.task', title: item.title, pos: { x: 80, y: 80 }, params: {}, onError: 'fail', phaseId: currentPhase?.id })
+          nodesById.set(item.id, nodes[nodes.length - 1])
         }
       }
       if (edge[3] === '==>') {
-        const target = nodes.find((item) => item.id === to.id)
+        const target = nodesById.get(to.id)
         target.reliesOn = [...new Set([...(target.reliesOn ?? []), from.id])]
       } else {
         edges.push({ id: `e_${from.id}_${to.id}`, from: from.id, fromPort: 'out', to: to.id, fromSide: 'right', toSide: 'left' })
