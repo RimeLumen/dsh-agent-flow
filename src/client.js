@@ -1614,6 +1614,28 @@ window.__ModuleLoader__.load({
     }
     // 值比较合并：0.5px 容差内视为未变（返回 prev 引用 → 不触发重渲染）
     function mergeEdgeMids(prev, next) {
+    // Round4 step6：缩略图几何（原 CanvasTab JSX 内联 IIFE）
+    const THUMB_W = 124
+    const THUMB_H = 84
+    function thumbLayout(bounds) {
+      const w = Number(bounds?.w) > 0 ? bounds.w : 800
+      const h = Number(bounds?.h) > 0 ? bounds.h : 600
+      return { scale: Math.min(THUMB_W / w, THUMB_H / h) }
+    }
+    function thumbSpanStyle(node, bounds, scale, status) {
+      const color = status === 'running' ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-border-l2)'
+      return {
+        position: 'absolute',
+        left: (node.pos.x - bounds.x) * scale + 4,
+        top: (node.pos.y - bounds.y) * scale + 4,
+        width: Math.max(3, NODE_WIDTH * scale),
+        height: Math.max(2, NODE_HEIGHT * scale),
+        borderRadius: 2,
+        background: color,
+        opacity: 0.9,
+      }
+    }
+
       if (prev.size === next.size && [...next.entries()].every(([id, point]) => {
         const old = prev.get(id)
         return old && Math.abs(old.x - point.x) < 0.5 && Math.abs(old.y - point.y) < 0.5
@@ -6409,28 +6431,14 @@ window.__ModuleLoader__.load({
                 diff
                   ? h('span', { className: 'daf-legend-item' }, `+${diff.added.size} / -${diff.removed.length} / ~${diff.moved.size}`)
                   : null),
+              // Round4 step6：缩略图几何委托引擎（布局比例 + 节点色块样式，原 JSX 内联 IIFE）
               h('div', { className: 'daf-thumb', 'aria-hidden': 'true' },
                 (() => {
                   const bounds = contentBounds()
-                  const scale = Math.min(124 / bounds.w, 84 / bounds.h)
+                  const { scale } = thumbLayout(bounds)
                   return (current?.nodes ?? []).map((node) => h('span', {
                     key: `thumb:${node.id}`,
-                    style: {
-                      position: 'absolute',
-                      left: (node.pos.x - bounds.x) * scale + 4,
-                      top: (node.pos.y - bounds.y) * scale + 4,
-                      width: Math.max(3, NODE_WIDTH * scale),
-                      height: Math.max(2, NODE_HEIGHT * scale),
-                      borderRadius: 2,
-                      background: statusOf(node.id) === 'running'
-                        ? 'var(--dsw-alias-brand-primary)'
-                        : statusOf(node.id) === 'succeeded'
-                          ? 'var(--dsw-alias-state-success-primary)'
-                          : statusOf(node.id) === 'failed'
-                            ? 'var(--dsw-alias-state-error-primary)'
-                            : 'var(--dsw-alias-border-l2)',
-                      opacity: 0.9,
-                    },
+                    style: thumbSpanStyle(node, bounds, scale, statusOf(node.id)),
                   }))
                 })()),
               h('div', { className: 'daf-thumb-viewlayer', 'aria-hidden': 'true' },
