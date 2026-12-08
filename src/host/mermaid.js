@@ -47,9 +47,10 @@ export function toMermaid(workflow) {
 }
 
 function parseNodeToken(token) {
-  const match = /^([A-Za-z0-9_]+)(?:\["([^"]*)"\]|\("([^"]*)"\)|\{"([^"]*)"\}|\[\("([^"]*)"\]\))?$/.exec(token.trim())
+  // R6 导入语法修复：补无引号标签分支（Mermaid 标准 A[标签] / A(标签) 此前整行被跳过）
+  const match = /^([A-Za-z0-9_]+)(?:\["([^"]*)"\]|\("([^"]*)"\)|\{"([^"]*)"\}|\[\("([^"]*)"\]\)|\[([^"\]]+)\]|\(([^")]+)\))?$/.exec(token.trim())
   if (!match) return null
-  return { id: match[1], title: match[2] ?? match[3] ?? match[4] ?? match[5] ?? match[1] }
+  return { id: match[1], title: match[2] ?? match[3] ?? match[4] ?? match[5] ?? match[6] ?? match[7] ?? match[1] }
 }
 
 export function fromMermaid(text, options = {}) {
