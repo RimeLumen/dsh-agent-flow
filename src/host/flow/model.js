@@ -305,6 +305,22 @@ export function edgesFromPort(workflow, nodeId, port) {
   return workflow.edges.filter((edge) => edge.from === nodeId && edge.fromPort === port)
 }
 
+// M1：reliesOn 引用校验单一实现——plan.js checkReliesOn 与 validateWorkflow
+// 此前各有一份 titleIds 构建 + 引用核对循环（仅文案不同）。
+export function missingReliesOnRefs(workflow) {
+  const ids = new Set(workflow.nodes.map((node) => node.id))
+  const titleIds = new Map()
+  for (const node of workflow.nodes) if (!titleIds.has(node.title)) titleIds.set(node.title, node.id)
+  const out = []
+  for (const node of workflow.nodes) {
+    for (const ref of Array.isArray(node.reliesOn) ? node.reliesOn : []) {
+      if (ids.has(ref) || titleIds.has(ref)) continue
+      out.push({ nodeId: node.id, nodeTitle: node.title, ref })
+    }
+  }
+  return out
+}
+
 export function validateWorkflow(workflow, context = {}, graph) {
   // R3.1 可选 graph：调用方（scheduler.executeRun）已建图时传入，省一次重建
 
@@ -492,13 +508,9 @@ export function validateWorkflow(workflow, context = {}, graph) {
     }
   }
 
-  const titleIds = new Map()
-  for (const node of workflow.nodes) if (!titleIds.has(node.title)) titleIds.set(node.title, node.id)
-  for (const node of workflow.nodes) {
-    for (const ref of Array.isArray(node.reliesOn) ? node.reliesOn : []) {
-      if (ids.has(ref) || titleIds.has(ref)) continue
-      add('warn', 'PHASE_REF_MISSING', `依赖的「${ref}」在图里找不到对应节点`, { nodeId: node.id })
-    }
+  // M1：移交共享 missingReliesOnRefs（原内联 titleIds+核对循环与 plan.checkReliesOn 重复）
+  for (const miss of missingReliesOnRefs(workflow)) {
+    add('warn', 'PHASE_REF_MISSING', `依赖的「${miss.ref}」在图里找不到`)
   }
 
   const cycle = findCycle(workflow, localGraph)

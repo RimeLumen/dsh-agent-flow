@@ -1,6 +1,6 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
 import { ERROR_CODES, FlowError } from './errors.js'
-import { NODE_KINDS, normalizeWorkflow } from './flow/model.js'
+import { NODE_KINDS, normalizeWorkflow, missingReliesOnRefs } from './flow/model.js'
 
 export const PLAN_STATUS = Object.freeze({
   IDLE: 'idle',
@@ -32,20 +32,12 @@ export function buildStepParams(raw, kind, title) {
   return { ...(raw.params && typeof raw.params === 'object' ? raw.params : {}) }
 }
 
-// R6.3 依赖引用校验（两模式共用）：reliesOn 引用不存在的 id/标题时产警告，不再静默丢箭头
+// M1：reliesOn 引用校验委托 model.missingReliesOnRefs 单一实现
+// （此前与 validateWorkflow 各有一份 titleIds+核对循环，仅文案不同）。
 export function checkReliesOn(workflow) {
-  const knownIds = new Set(workflow.nodes.map((node) => node.id))
-  const titleIds = new Map()
-  for (const node of workflow.nodes) if (!titleIds.has(node.title)) titleIds.set(node.title, node.id)
-  const warnings = []
-  for (const node of workflow.nodes) {
-    for (const ref of Array.isArray(node.reliesOn) ? node.reliesOn : []) {
-      if (knownIds.has(ref) || titleIds.has(ref)) continue
-      warnings.push({ code: 'PHASE_REF_MISSING', message: `「${node.title}」依赖的「${ref}」在图里找不到`, nodeId: node.id, ref })
-    }
-  }
-  return warnings
+  return missingReliesOnRefs(workflow).map((miss) => ({ code: 'PHASE_REF_MISSING', message: `「${miss.nodeTitle}」依赖的「${miss.ref}」在图里找不到` }))
 }
+
 
 export function phasesToWorkflow(input, context = {}) {
   const makeId = () => `n_${Math.random().toString(36).slice(2, 8)}`
