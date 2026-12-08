@@ -13,6 +13,10 @@ import {
   resolveEffective,
 } from './selection.js'
 import { RunRegistry } from './flow/scheduler.js'
+// 404 根因修复（真机堆栈 ReferenceError: setupFlowTools is not defined at index.js:375）：
+// 工具注册函数在 R6.1 迁入 flow-tools.js 时 import 丢失——apply 走到 tools inject 即抛错，
+// 路由永不注册 → 全 API 404。补回 import。
+import { setupFlowTools } from './flow-tools.js'
 import { createEmptyWorkflow, normalizeWorkflow, clonePlain } from './flow/model.js'
 import { createPlanManager, phasesToWorkflow } from './plan.js'
 import { decomposePrompt } from './decompose.js'
