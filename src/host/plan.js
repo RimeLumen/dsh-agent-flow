@@ -399,6 +399,16 @@ export function createPlanManager(deps) {
       adjusted = true
       // adjusted 回读（用户指令）：flow_plan 返回给模型的 steps 必须是用户调整后的
       // 画布，而不是发布时快照——否则模型按旧计划执行。容器（group/phase）带 children。
+      // M4：children 收集预建索引（原每个顶层节点一次全表 filter = O(N^2)）
+      const childIndex = new Map()
+      for (const child of normalized.nodes) {
+        const keys = [child.parentId, child.phaseId]
+        for (const key of keys) {
+          if (typeof key !== 'string' || key === '') continue
+          if (!childIndex.has(key)) childIndex.set(key, [])
+          childIndex.get(key).push(child.id)
+        }
+      }
       plan.steps = normalized.nodes
         .filter((item) => !item.parentId)
         .slice(0, 40)
@@ -407,10 +417,7 @@ export function createPlanManager(deps) {
           title: item.title,
           ...(item.kind === 'group.steps' || item.kind === 'phase'
             ? {
-              children: normalized.nodes
-                .filter((child) => child.parentId === item.id || child.phaseId === item.id)
-                .slice(0, 20)
-                .map((child) => child.id),
+              children: (childIndex.get(item.id) ?? []).slice(0, 20),
             }
             : {}),
         }))
