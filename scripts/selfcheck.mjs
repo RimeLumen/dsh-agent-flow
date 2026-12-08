@@ -549,7 +549,8 @@ function check(section, label, ok, extra) {
   const indexSrc = readFileSync(join(hostDir, 'index.js'), 'utf8')
   const flowToolsSrc = readFileSync(join(hostDir, 'flow-tools.js'), 'utf8')
   check(section, 'flow_plan 返回带节点 id', flowToolsSrc.includes('- [${step.id}] ${step.title}'))
-  check(section, 'flow_progress 支持 nodeId 优先', flowToolsSrc.includes('nodeId ? workflow.nodes.find((item) => item.id === nodeId) : null'))
+  // L9 后断言改为行为口径：nodeId 精确命中仍为首选（Map 索引版）
+  check(section, 'flow_progress 支持 nodeId 优先', flowToolsSrc.includes('titleIndex.byId.get(nodeId)'))
   check(section, 'flow_progress 支持批量 items', flowToolsSrc.includes('args.items.slice(0, 20)'))
   check(section, '进度返回文本极短化', flowToolsSrc.includes("entries.length > 1 ? `ok ${okList.length}/${entries.length}` : 'ok'") && flowToolsSrc.includes("return { text: parts.join('；') || 'no-op' }"))
   check(section, '注入文本引导 nodeId 与批量', indexSrc.includes('优先传 flow_plan 返回的节点 id') && indexSrc.includes('items 批量上报'))

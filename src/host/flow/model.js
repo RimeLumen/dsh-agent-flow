@@ -193,11 +193,14 @@ export function normalizeWorkflow(input, options = {}) {
     phases: phases.length > 0 ? phases : undefined,
     // 主干：有序节点 id = 流程脊椎，其余节点为支线。
     // 布局与视觉据此区分主次；不存在的 id 直接丢弃，避免悬空引用。
-    mainPath: Array.isArray(input.mainPath)
-      ? input.mainPath
-        .filter((id) => typeof id === 'string' && nodes.some((node) => node.id === id))
+    // L9：nodeIds 索引（原 filter 内 nodes.some = O(M×N)）
+    mainPath: (() => {
+      if (!Array.isArray(input.mainPath)) return undefined
+      const nodeIds = new Set(nodes.map((node) => node.id))
+      return input.mainPath
+        .filter((id) => typeof id === 'string' && nodeIds.has(id))
         .slice(0, 500)
-      : undefined,
+    })(),
     // 节点实时状态（Agent 执行时经 flow_progress 上报）：{ [nodeId]: 'running'|'succeeded'|'failed' }
     nodeStatus: input.nodeStatus !== null && typeof input.nodeStatus === 'object' && !Array.isArray(input.nodeStatus)
       ? Object.fromEntries(Object.entries(input.nodeStatus)

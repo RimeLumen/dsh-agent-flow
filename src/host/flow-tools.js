@@ -304,17 +304,32 @@ export function setupFlowTools(deps, register) {
             const plan = plans?.read?.(sessionId) ?? null
             const plannedIds = new Set((Array.isArray(plan?.steps) ? plan.steps : [])
               .flatMap((step) => [step.id, ...(Array.isArray(step.children) ? step.children : [])]))
+            let titleIndex = null
             for (const raw of entries) {
               const status = ['running', 'succeeded', 'failed'].includes(raw?.status) ? raw.status : 'running'
               const nodeId = typeof raw?.nodeId === 'string' ? raw.nodeId : ''
               const title = typeof raw?.title === 'string' ? raw.title : ''
               // nodeId 精确命中（省 token 的主路径）；title 兜底（同名未完成优先，避免重复标题永远点亮同一个）。
-              const node = (nodeId ? workflow.nodes.find((item) => item.id === nodeId) : null)
+              // L9：title 兜底查表预建（原每条目最多 5 次线性 find = O(entries x N x 5)）
+              if (!titleIndex) {
+                titleIndex = { byId: new Map(), byTitle: new Map(), byTitleLower: new Map() }
+                for (const item of workflow.nodes) {
+                  titleIndex.byId.set(item.id, item)
+                  if (!titleIndex.byTitle.has(item.title)) titleIndex.byTitle.set(item.title, item)
+                  const lower = String(item.title).toLowerCase()
+                  if (!titleIndex.byTitleLower.has(lower)) titleIndex.byTitleLower.set(lower, item)
+                }
+              }
+              const fresh = (item) => Boolean(item) && (nodeStatus[item.id] ?? 'idle') !== 'succeeded'
+              const byTitle = titleIndex.byTitle
+              const byTitleLower = titleIndex.byTitleLower
+              const lowerTitle = String(title).toLowerCase()
+              const node = (nodeId ? (titleIndex.byId.get(nodeId) ?? null) : null)
                 ?? (title
-                  ? workflow.nodes.find((item) => item.title === title && (nodeStatus[item.id] ?? 'idle') !== 'succeeded')
-                    ?? workflow.nodes.find((item) => item.title.toLowerCase() === title.toLowerCase() && (nodeStatus[item.id] ?? 'idle') !== 'succeeded')
-                    ?? workflow.nodes.find((item) => item.title === title)
-                    ?? workflow.nodes.find((item) => item.title.toLowerCase() === title.toLowerCase())
+                  ? (fresh(byTitle.get(title)) ? byTitle.get(title) : null)
+                    ?? (fresh(byTitleLower.get(lowerTitle)) ? byTitleLower.get(lowerTitle) : null)
+                    ?? (byTitle.get(title) ?? null)
+                    ?? (byTitleLower.get(lowerTitle) ?? null)
                   : null)
               if (!node) {
                 missList.push(nodeId || title || '(空)')
