@@ -542,8 +542,11 @@ class GraphRunner {
     if (policy === 'fallback' && typeof node.fallbackTo === 'string' && this.allowed.has(node.fallbackTo)) {
       this.settled.set(id, 'failed')
       this.registry.emit(this.record.id, { type: 'node.exit', nodeId: id, data: { status: 'failed', error: slot.error, fallbackTo: node.fallbackTo } })
-      this.maybeEnqueue(node.fallbackTo)
-      if (!this.pending.has(node.fallbackTo)) this.pending.add(node.fallbackTo)
+      // M9 修复：原手动 pending.add 绕过 settled 闸门——fallbackTo 已 settled（此前已执行过）时会重跑；改经 !settled 守卫，与 maybeEnqueue 的准入一致。
+      if (!this.settled.has(node.fallbackTo)) {
+        this.maybeEnqueue(node.fallbackTo)
+        if (!this.pending.has(node.fallbackTo)) this.pending.add(node.fallbackTo)
+      }
       return
     }
     this.settled.set(id, 'failed')
