@@ -168,17 +168,20 @@
     const modalStack = []
     const modalTop = () => modalStack[modalStack.length - 1]
     function RightDrawer({ title, children, onClose }) {
+      // M4：onClose 走 ref——调用方传内联箭头函数时 effect 不再每渲染重绑 keydown
+      const closeRef = useRef(onClose)
+      closeRef.current = onClose
       useEffect(() => {
         const token = Symbol('layer')
         modalStack.push(token)
-        const onKey = (event) => { if (event.key === 'Escape' && modalTop() === token) onClose?.() }
+        const onKey = (event) => { if (event.key === 'Escape' && modalTop() === token) closeRef.current?.() }
         window.addEventListener('keydown', onKey)
         return () => {
           const idx = modalStack.indexOf(token)
           if (idx >= 0) modalStack.splice(idx, 1)
           window.removeEventListener('keydown', onKey)
         }
-      }, [onClose])
+      }, [])
       return h('div', { className: 'daf-drawer-backdrop', onMouseDown: (event) => { if (event.target === event.currentTarget) onClose?.() } },
         h('div', { className: 'daf-drawer-right', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
           h('div', { className: 'daf-drawer-head' },
@@ -188,15 +191,18 @@
     }
 
     function Modal({ title, children, onClose, footer }) {
+      // M4：onClose 走 ref——effect 只挂一次，不再随调用方内联函数重建
+      const closeRef = useRef(onClose)
+      closeRef.current = onClose
       useEffect(() => {
         const token = Symbol('layer')
         modalStack.push(token)
         const onKey = (event) => {
-          if (event.key === 'Escape' && modalTop() === token) onClose?.()
+          if (event.key === 'Escape' && modalTop() === token) closeRef.current?.()
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-      }, [onClose])
+      }, [])
       return h('div', { className: 'daf-modal-backdrop', onMouseDown: (event) => { if (event.target === event.currentTarget) onClose?.() } },
         h('div', { className: 'daf-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 } },

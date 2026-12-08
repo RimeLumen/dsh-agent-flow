@@ -508,8 +508,8 @@
         setScrollFix(null)
       }, [scrollFix])
 
-      useEffect(() => {
-        const onKey = (event) => {
+      const keyHandlerRef = useRef(null)
+      const onKey = (event) => {
           if (event.key === 'Escape' && connecting) {
             setConnecting(null)
             setPointerPos(null)
@@ -590,9 +590,14 @@
             if (stop) frameNodes(stop.members)
           }
         }
-        window.addEventListener('keydown', onKey)
-        return () => window.removeEventListener('keydown', onKey)
-      }, [connecting, fitToContent, cameraZoom, zoom, current, frameNodes, tourStops, tourIndex, selectedEdgeId])
+      keyHandlerRef.current = onKey
+      // M6：监听只挂一次——onKey 每渲染新建（闭包捕获最新 state），
+      // 经 ref 转发；此前 deps 含 zoom/current/connecting 等，缩放/拖拽即重绑。
+      useEffect(() => {
+        const wrap = (event) => keyHandlerRef.current?.(event)
+        window.addEventListener('keydown', wrap)
+        return () => window.removeEventListener('keydown', wrap)
+      }, [])
       // R6.5' 说明：主快捷键 effect 仍随依赖重建，但拖拽期的高频来源是 current——
       // 已由 R2.1 消除（拖拽不再每 move 改 current），此处保留依赖以维持语义正确性。
 
