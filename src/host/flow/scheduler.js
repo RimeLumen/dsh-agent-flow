@@ -18,6 +18,12 @@ export class RunRegistry {
     this.subscribers = new Map()
 
     this.checkpoints = new Map()
+
+    // 任务钩子注入（Task 4 / design §5「scheduler 持 tasks 引用」）：TaskManager
+    // 由 index.js 装配后经此处下发，executeRun 与 GraphRunner 都从它取。
+    // 缺省 null——旧装配（未注入 tasks）时本文件全部任务接线静默跳过，
+    // 调度行为与接线前逐字一致（与 plan.js 的 null 降级同构，双轨安全）。
+    this.tasks = normalizeTasks(options.tasks)
   }
 
   add(record) {
@@ -127,6 +133,68 @@ export function createRunRecord(options) {
   }
 }
 
+/**
+ * 规范化 tasks 引用（Task 4）：只认「带 attachRun/onRunEnd 方法面」的对象，
+ * 其余（undefined / 旧装配 / 测试 stub 残面）一律降级 null——接线后生产恒在，
+ * 但降级路径必须永远可走（双轨安全）。
+ */
+function normalizeTasks(tasks) {
+  if (!tasks || typeof tasks.attachRun !== 'function' || typeof tasks.onRunEnd !== 'function') return null
+  return tasks
+}
+
+/**
+ * 任务钩子的会话归属（Task 4）：只有顶层 run 挂任务。子流程与父 run 共享同一条
+ * 任务（每会话一条），子 run 挂上去会把父 run 的 runRef 覆写成子 runId，父 run
+ * 结束时再覆写回来——徽章/详情页会看到一次无意义的「执行中」闪跳。
+ */
+function taskSessionOf(record) {
+  if (!record || record.parentRunId) return ''
+  return typeof record.sessionId === 'string' ? record.sessionId : ''
+}
+
+/**
+ * 钩子①：run start → tasks.attachRun(sessionId, runId)（design §5）。
+ * await 是有意的：它与后续 noteNodeFailure / onRunEnd 走同一条 TaskManager 写
+ * 队列，先落盘才可能有后续；且 store.mutate 是同步体（防抖落盘），代价是微秒级。
+ * 失败只留痕不打断运行——任务状态是旁路观察面，不是调度门禁。
+ */
+async function attachTaskRun(tasks, sessionId, runId, logger) {
+  if (!tasks || sessionId === '') return
+  try {
+    const result = await tasks.attachRun(sessionId, runId)
+    if (result && result.ok === false) {
+      logger(`task attachRun 未受理（${result.error ?? 'unknown'}）：session ${sessionId}，run ${runId}`)
+    }
+  } catch (error) {
+    logger(`task attachRun 异常：${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/**
+ * 钩子②：run end → tasks.onRunEnd(sessionId, status, extra)（design §5）。
+ * failed → 立即 blocked（kind='run-failed'，detail 含 nodeId/code/message）；
+ * succeeded 且 plan confirmed → 自动 complete（TaskManager 内裁决）。
+ * extra 只在 failed 时有意义，取 record.error 的三字段（message 可能很长，
+ * 截断由 task.js 的 detail 承载前在此有界）。
+ */
+async function endTaskRun(tasks, sessionId, status, record, logger) {
+  if (!tasks || sessionId === '') return
+  const failure = record?.error ?? {}
+  try {
+    const result = await tasks.onRunEnd(sessionId, status, {
+      nodeId: typeof failure.nodeId === 'string' ? failure.nodeId : undefined,
+      code: typeof failure.code === 'string' ? failure.code : undefined,
+      message: typeof failure.message === 'string' ? failure.message.slice(0, 300) : undefined,
+    })
+    if (result && result.ok === false) {
+      logger(`task onRunEnd 未受理（${result.error ?? 'unknown'}）：session ${sessionId}，run ${record?.id}`)
+    }
+  } catch (error) {
+    logger(`task onRunEnd 异常：${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 function nodeSlot(node) {
   return {
     nodeId: node.id,
@@ -167,11 +235,39 @@ class GraphRunner {
 
     this.allowed = deps.allowed
 
+    // 任务钩子（Task 4）：TaskManager 引用（normalizeTasks 已规范化，可为 null）。
+    // 循环体/嵌套 runner 经 describe() 透传——同一会话同一任务，不复制引用。
+    this.tasks = deps.tasks ?? null
+
     this.pending = new Set(deps.initial ?? [])
 
     this.settled = new Map()
 
     this.activatedEdges = new Set()
+  }
+
+  /**
+   * 任务钩子（Task 4）：节点硬失败上报 tasks.noteNodeFailure({nodeId, code})——
+   * 计入 TaskManager 的 node:<nodeId>:<code> 计数器（同节点同错误码 5 次自动
+   * 阻塞，design §4 自动升级第二条路径）。
+   * 火发不等：它与 run end 的 onRunEnd 在同一条写队列上，settleFailed 先入队、
+   * onRunEnd 后入队，落盘顺序因此固定为 node-failure → run-ended。
+   * 只在致命失败分支调用（onError: skip / fallback 是既定容忍，不算故障信号）。
+   */
+  noteNodeFailure(nodeId, code) {
+    const tasks = this.tasks
+    const sessionId = typeof this.sessionId === 'string' ? this.sessionId : ''
+    if (!tasks || sessionId === '' || typeof nodeId !== 'string' || nodeId === '' || typeof code !== 'string' || code === '') return
+    try {
+      const pending = tasks.noteNodeFailure(sessionId, { nodeId, code })
+      if (pending && typeof pending.catch === 'function') {
+        pending.catch((error) => {
+          this.logger?.(`task noteNodeFailure 异常：${error?.message ?? error}`)
+        })
+      }
+    } catch (error) {
+      this.logger?.(`task noteNodeFailure 异常：${error?.message ?? error}`)
+    }
   }
 
   get aborted() {
@@ -552,6 +648,9 @@ class GraphRunner {
     this.settled.set(id, 'failed')
     this.record.status = 'failed'
     this.record.error = { message, code, nodeId: id }
+    // 任务钩子（Task 4）：硬失败计入 TaskManager 计数器。子流程经 describe() 透传
+    // 的 tasks 同样生效——失败节点属于同一会话的同一条任务。
+    this.noteNodeFailure(id, code)
     this.registry.emit(this.record.id, { type: 'node.exit', nodeId: id, data: { status: 'failed', error: slot.error } })
     this.record.controller.abort()
   }
@@ -600,6 +699,8 @@ class GraphRunner {
       // {...this.describe()} 创建但 describe 不含 groupDepth → 循环体内的
       // GROUP_DEPTH 护栏每次从 0 起算被绕过（可无限嵌套）。
       groupDepth: this.groupDepth ?? 0,
+      // 任务钩子透传（Task 4）：循环体嵌套 runner 同会话同任务，共用引用。
+      tasks: this.tasks ?? null,
     }
   }
 }
@@ -624,8 +725,16 @@ export async function executeRun(options) {
   const graph = buildGraph(workflow)
   const entry = workflow.entry && graph.nodes.has(workflow.entry) ? workflow.entry : workflow.nodes[0]?.id
 
+  // 任务钩子解析（Task 4 / design §5）：options.tasks 优先（测试与直配路径），
+  // 否则回落到 registry 持有的引用（index.js 装配形态——runs 路由只拿到
+  // registry，tasks 随它直达此处）。缺省 null 时全部钩子静默跳过。
+  const tasks = normalizeTasks(options.tasks) ?? registry?.tasks ?? null
+  const taskSessionId = taskSessionOf(record)
+
   record.status = 'running'
   registry.emit(record.id, { type: 'run.start', data: { workflowId: workflow.id, workflowName: workflow.name, entry } })
+  // 钩子①：run start → tasks.attachRun（顶层 run 才挂；子流程由 parentRunId 短路）。
+  await attachTaskRun(tasks, taskSessionId, record.id, logger)
 
   const issues = validateWorkflow(workflow, { knownToolNames: options.knownToolNames ?? [], knownSkillNames: options.knownSkillNames ?? [] })
   const errors = issues.filter((issue) => issue.level === 'error')
@@ -690,6 +799,7 @@ export async function executeRun(options) {
     cwd,
     workspaceId,
     agent: options.agent,
+    tasks,
     allowed: new Set(workflow.nodes.filter((node) => !node.parentId).map((node) => node.id)),
     initial,
     depth: options.depth ?? 0,
@@ -725,6 +835,10 @@ export async function executeRun(options) {
     type: 'run.end',
     data: { status: record.status, error: record.error, ms: record.endedAt - record.startedAt },
   })
+  // 钩子②：run end → tasks.onRunEnd（failed 立即 blocked / succeeded + confirmed
+  // 自动 complete）。await 保证本函数返回前任务状态已落盘——调用方（路由/工具）
+  // 紧接着读任务不会拿到旧相位。失败只留痕，不回滚 run 结果。
+  await endTaskRun(tasks, taskSessionId, record.status, record, logger)
   return record
 }
 

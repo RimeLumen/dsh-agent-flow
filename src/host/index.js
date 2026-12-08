@@ -13,6 +13,7 @@ import {
   resolveEffective,
 } from './selection.js'
 import { RunRegistry } from './flow/scheduler.js'
+import { createTaskManager } from './task.js'
 // 404 根因修复（真机堆栈 ReferenceError: setupFlowTools is not defined at index.js:375）：
 // 工具注册函数在 R6.1 迁入 flow-tools.js 时 import 丢失——apply 走到 tools inject 即抛错，
 // 路由永不注册 → 全 API 404。补回 import。
@@ -92,11 +93,38 @@ export async function apply(ctx, config) {
   } catch (error) {
     log(`state load failed (continuing with empty state): ${error instanceof Error ? error.message : String(error)}`)
   }
-  const registry = new RunRegistry()
+
+  // 任务管理装配（Task 4 / Task 3 评审 Issue 3 裁决；design §5 装配序逐字）：
+  //   store.load() → tasks = createTaskManager({store, log})
+  //   → await tasks.reloadFromStore()（重启降级：active → disarmed，run 帧已失）
+  //   → plans = createPlanManager({store, tasks, errors, log})
+  //   → RunRegistry 持 tasks 引用（scheduler.executeRun 两钩子都从它取）。
+  // reloadFromStore 只在此处调用一次：重启降级是加载后的一次性动作，其后不轮询
+  // （真重启会重建 apply；轮询要么空转要么与真实重启竞态）。
+  // createTaskManager 失败不杀死 apply：tasks 置 null 后 plan.js 的 null 降级与
+  // scheduler 的 null 短路同时兜底（双轨安全，路由/工具照常注册）。
+  let tasks = null
+  try {
+    tasks = createTaskManager({ store, log })
+  } catch (error) {
+    log(`createTaskManager failed (task lifecycle degraded): ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (tasks) {
+    try {
+      const reload = await tasks.reloadFromStore()
+      if (reload?.downgraded > 0) {
+        log(`任务重启降级：${reload.downgraded} 个 active → disarmed（run 帧已失，不自动续跑）`)
+      }
+    } catch (error) {
+      log(`reloadFromStore failed (continuing): ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
 
   const errors = createErrorSink({ dir: join(store.dir, 'errors') })
 
-  const plans = createPlanManager({ store, errors, log })
+  const registry = new RunRegistry({ tasks })
+
+  const plans = createPlanManager({ store, tasks, errors, log })
 
   const runtime = {}
 
