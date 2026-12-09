@@ -1110,6 +1110,10 @@
                 h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
                   h('strong', null, t.runsTitle),
                   h('span', { className: 'daf-badge' }, run.runStatus),
+                  // Task 7 design §6：revision 只进开发者面板（不进画布主界面）。
+                  // history 不进面板：taskStore 不带 history 字段（TaskView 才有），
+                  // 给 taskStore 加字段超出 03-api 的「仅删兼容字段」改动范围——记录为已知债。
+                  h('span', { className: 'daf-badge', title: 'task revision' }, `rev ${Number(run.revision) || 0}`),
                   run.cursor?.length ? h('span', { className: 'daf-muted' }, run.cursor.join(' → ')) : null,
                   runId ? h('span', { className: 'daf-muted' }, runId) : null),
                 h(Field, { label: `${t.vars} (JSON)` },

@@ -851,6 +851,10 @@ function check(section, label, ok, extra) {
   check(section, 'run 按钮相位禁用（active/none 才可点，五态禁用 + 相位 title）',
     canvas.includes("const taskRunAllowed = taskPhase === 'active' || taskPhase === 'none'")
     && canvas.includes('disabled: busy || !current || !taskRunAllowed') && canvas.includes('title: taskRunHint'))
+  // design §6：revision 只进开发者面板（DevLayer 的运行面板），不进画布主界面
+  const panels = readFileSync(join(root, 'src', 'client', '07-panels.js'), 'utf8')
+  check(section, 'revision 只进开发者面板（运行面板徽章，主界面不显示）',
+    panels.includes('rev ${Number(run.revision) || 0}') && !canvas.includes('rev ${Number(task.revision)'))
   const RUN_HINT_KEYS = ['taskRunHintArmed', 'taskRunHintPaused', 'taskRunHintBlocked', 'taskRunHintComplete', 'taskRunHintDisarmed']
   check(section, 'run 禁用提示 ×5 双语词条齐全',
     RUN_HINT_KEYS.every((key) => dictHas(zhBlock, key) && dictHas(enBlock, key)), RUN_HINT_KEYS.join('/'))
