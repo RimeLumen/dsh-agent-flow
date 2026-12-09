@@ -452,8 +452,11 @@ function extractDecl(src, marker) {
   }
 
   // 图层顺序：阶段框必须在节点之下（渲染数组中早于 nodesView）
+  // Task 10：nodesView 之后同数组还挂了 paused 画布遮罩（09-entry 的兄弟节点），
+  // 匹配串由 'nodesView)))' 收紧为 'nodesView)'（渲染数组里的 nodesView 站位；
+  // 注释中的同名文字提及不会被误配——indexOf 取首个出现即代码位）。
   const frameAt = clientSrc.indexOf('phaseFramesView,')
-  const nodesAt = clientSrc.indexOf('nodesView)))')
+  const nodesAt = clientSrc.indexOf('nodesView)')
   check(section, '阶段框渲染在节点之下', frameAt > 0 && nodesAt > frameAt, 'frame@' + frameAt + ' nodes@' + nodesAt)
 }
 
@@ -858,6 +861,24 @@ function extractDecl(src, marker) {
     canvas.includes("'data-phase': 'complete'") && canvas.includes('taskCompleteTitle'))
   check(section, 'paused 冻结渲染（已暂停角标 + 冻结提示）',
     canvas.includes("'data-phase': 'paused'") && canvas.includes('t.taskPausedBadge') && canvas.includes('t.taskPausedFreeze'))
+  // Task 10（终审 F1）：paused 画布级整幅遮罩（design §6「画布半透明遮罩 + 已暂停角标」
+  // ——Task 7 交付态只有头部条带半透明，画布本身无覆盖）。遮罩渲染挂在 09-entry 分片的
+  // daf-surface-wrap 内（daf-surface 之后，兄弟节点）：不随 zoom 缩放（挂 wrap 不挂
+  // surface）、不被滚动卷走（:has 冻结 wrap 滚动）、不挡画布外必要交互（z-12 低于
+  // toolbar/side-rail 的 z-20，resume 按钮在遮罩内可点）。判据含遮罩自身条件
+  // taskPhase === 'paused'：整块删掉红（V1），条件改恒 false 也红（V3）。
+  const entry = readFileSync(join(root, 'src', 'client', '09-entry.js'), 'utf8')
+  const cssShard = readFileSync(join(root, 'src', 'client', '04-css.js'), 'utf8')
+  const maskInEntry = entry.includes("className: 'daf-paused-mask'")
+  const maskInCss = cssShard.includes('.daf-paused-mask {')
+  const maskOk = maskInEntry
+    && entry.includes("'data-phase': 'paused'")
+    && entry.includes('t.taskPausedBadge') && entry.includes('t.taskPausedNote')
+    && entry.includes('t.taskActionResume') && entry.includes("void runTaskAction('resume')")
+    && entry.includes("taskPhase === 'paused'")
+    && maskInCss && cssShard.includes('--dsw-alias-state-warn-primary')
+  check(section, 'paused 画布级遮罩存在（整幅半透明黄调 + 已暂停提示 + resume 按钮，样式落 04-css）',
+    maskOk, `entry=${maskInEntry} css=${maskInCss}`)
   check(section, 'disarmed 徽章灰化附「已解除」', canvas.includes('`· ${t.taskPhaseDisarmed}`'))
 
   // ④ 轮次可视化（sub 泳道口径，不得全表扫描）

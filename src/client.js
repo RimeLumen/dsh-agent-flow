@@ -1365,6 +1365,23 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-bg-base); min-height: 220px; }
 .daf-surface { position: relative; transform-origin: 0 0; min-width: 2400px; min-height: 1600px; width: var(--daf-surface-w, 2400px); height: var(--daf-surface-h, 1600px);
   background-color: var(--daf-canvas-bg); background-image: radial-gradient(color-mix(in srgb, var(--dsw-alias-border-l1) 70%, transparent) 1px, transparent 1px); background-size: 20px 20px; }
+/* Task 10（终审 F1）：paused 画布级整幅遮罩（design §6「画布半透明遮罩 + 已暂停角标」
+   ——Task 7 交付态只有头部条带半透明）。黄调半透明覆盖 surface-wrap 可视区，中央是
+   「已暂停」标题 + resume 提示 + 继续按钮（文案全部复用 DICT 现成词条，零新增键）。
+   pointer-events 决策：auto = 全挡画布手势（暂停即冻结：节点拖拽/框选/自由起线/平移
+   在遮罩层全部停），必要交互一条不挡——「继续任务」按钮就在遮罩内可点；画布外的头部
+   阶段菜单（resume/block/clear）与侧栏工具栏都在 .daf-toolbar / .daf-side-rail 的
+   z-20 上、高于本条 z-12，不属被挡范围。 */
+.daf-paused-mask { position: absolute; inset: 0; z-index: 12; pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 16px; text-align: center;
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 18%, transparent);
+  color: var(--dsw-alias-label-primary); font-size: 13px; }
+.daf-paused-mask strong { font-size: 15px; font-weight: 600; color: var(--dsw-alias-state-warn-primary); }
+/* 遮罩是可视区级 abs（inset: 0 于 wrap 的 padding box），而 abs 子元素会随 wrap 的
+   滚动被卷走——暂停期直接冻结滚动（内容本就该冻结在此帧）。以「遮罩在身」为闸的
+   同一条 CSS 决断，不在 JS 里引入第二处 taskPhase === 'paused' 条件。 */
+.daf-surface-wrap:has(.daf-paused-mask) { overflow: hidden; }
 .daf-edges { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .daf-edge { fill: none; stroke: color-mix(in srgb, var(--dsw-alias-label-secondary) 55%, transparent); stroke-width: 1.5; }
 .daf-edge[data-main="true"] { stroke: var(--daf-accent); stroke-width: 2; opacity: .75; }
@@ -6988,7 +7005,25 @@ window.__ModuleLoader__.load({
                     title: `${t.diffRemoved}: ${ghost.title}`,
                   }, h('span', { className: 'daf-node-ghost-title' }, ghost.title))),
                   phaseFramesView,
-                  nodesView))),
+                  nodesView),
+                  // Task 10（终审 F1）：paused 画布级整幅遮罩（design §6「画布半透明遮罩 +
+                  // 「已暂停」角标」）——Task 7 交付的 paused 渲染只给头部条带半透明
+                  // （08-canvas.js 的 daf-task-banner），本条补画布级覆盖。挂点选择：
+                  // 作为 daf-surface 的兄弟节点挂在 daf-surface-wrap（position: relative
+                  // 的可视区）内，而不是 surface 内——surface 带 scale(zoom)，放进里面的
+                  // 文字会被缩放，fit 缩放到 25% 时不可读；挂在 wrap 上则是屏幕像素常驻。
+                  // 滚动冻结用 CSS :has 以遮罩在身为闸（同一条规则，无第二处 JS 相位条件）。
+                  taskPhase === 'paused'
+                    ? h('div', {
+                        className: 'daf-paused-mask',
+                        role: 'status',
+                        'data-phase': 'paused',
+                        'aria-label': t.taskPausedBadge,
+                      },
+                        h('strong', null, t.taskPausedBadge),
+                        h('span', { className: 'daf-muted' }, t.taskPausedNote),
+                        h(Btn, { variant: 'primary', onClick: () => void runTaskAction('resume'), disabled: busy }, t.taskActionResume))
+                    : null)),
               h('div', { className: 'daf-legend-box' },
                 h('span', { className: 'daf-legend-item' },
                   h('span', { className: 'daf-legend-swatch', style: { borderTop: '2px dashed var(--dsw-alias-border-l2)', height: 0 } }),

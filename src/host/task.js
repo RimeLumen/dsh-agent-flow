@@ -13,7 +13,7 @@ export const TASK_PHASES = Object.freeze(['armed', 'active', 'paused', 'blocked'
 /** activation 取值：重启降级标记（照搬 goals）。 */
 export const TASK_ACTIVATIONS = Object.freeze(['armed', 'disarmed'])
 
-/** maxRounds 默认 50（design §11 关键决策）。 */
+/** maxRounds 默认 50（design §11 关键决策）——仅 import/直连兜底；运行真源 = DEFAULT_PREFS.taskMaxRounds（store.js 声明，plan.js taskMaxRounds() 经 clampPref 钳 [1,500] 读取；PUT /prefs 未接线 taskMaxRounds，运行期不可配——见 task-9-report §十债清单）。 */
 export const DEFAULT_MAX_ROUNDS = 50
 
 /** 自动阻塞阈值 5 轮（用户定，宿主原为 3；design §11）。 */
