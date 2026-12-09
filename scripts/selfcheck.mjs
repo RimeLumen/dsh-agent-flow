@@ -728,8 +728,14 @@ function check(section, label, ok, extra) {
   check(section, 'taskStore 无 status 兼容字段（双写点全清）',
     !apiShard.includes("status: 'idle'") && !apiShard.includes('status: runStatus')
     && !apiShard.includes('status: snapshot.run.status') && !apiShard.includes(".status = 'error'"))
-  check(section, 'run 指针唯一字段 runStatus（三处读取方全迁移）',
-    clientSrc.includes('run.runStatus === ') && !/[^.\w]run\.status(?![.\w])/.test(clientSrc))
+  // Task 7.5 收紧正则：原写法 `[^.\w]run\.status(?![.\w])` 咬不到可选链 `run?.status`
+  // （子串里没有裸 `run\.status`）——05-engine.js:165/:168 两处漏迁的读取方因此全绿漏防，
+  // 真机表现是「无 run 且 nodeStatus 稀疏表无条目」时全画布节点淡影+虚边框
+  // （04-css 的 .daf-node[data-status="pending"]）。两种写法都要咬住：run.status 与 run?.status。
+  // 前缀 (?<![.\w]) 沿用原口径：继续放行 host 真源读取 `snapshot.run.status`（03-api 拉快照，
+  // 那不是 taskStore 字段），只咬「taskStore 快照 run 上的 .status」。
+  check(section, 'run 指针唯一字段 runStatus（三处读取方全迁移，含可选链 run?.status）',
+    clientSrc.includes('run.runStatus === ') && !/(?<![.\w])run\??\.status(?![\w.])/.test(clientSrc))
   // ── 关键语义咬合（Task 6.5 门禁补丁）──
   // 背景：以上 11 条全是「文本在/不在」，抓不到顺序与行为语义。Task 6 评审变异实测：
   // M2b 删去抖三元、M3 spread 顺序回退、M4 删 hub 共享——三者全绿漏防（M3 正是
@@ -817,6 +823,26 @@ function check(section, label, ok, extra) {
   // ⑤ 徽章菜单：合法性矩阵函数 + none 空列表 + 与 host TASK_TRANSITIONS 逐行一致
   check(section, '菜单合法矩阵函数存在（taskActionsFor）', canvas.includes('const taskActionsFor = (phase)'))
   check(section, 'none 相位不列任何动作（无任务可操作）', canvas.includes("if (phase === 'none') return []"))
+  // 矩阵消费断言（Task 7.5）：TASK_ACTION_MATRIX 不是死常量——taskActionsFor 必须真的读它。
+  // 只断言「const 存在」抓不到改名/漂移：常量改名后消费方读的是未定义变量，静态文本仍在、
+  // 运行期才 ReferenceError。这里按花括号计数抽出 taskActionsFor 函数体，要求体内出现该
+  // 常量名（与 §19e 运行时冒烟的「无死行」断言互为 textual/行为双保险）。
+  const actionsForBody = (() => {
+    const at = canvas.indexOf('const taskActionsFor = (phase) =>')
+    if (at < 0) return ''
+    let depth = 0
+    for (let i = canvas.indexOf('{', at); i >= 0 && i < canvas.length; i++) {
+      if (canvas[i] === '{') depth += 1
+      else if (canvas[i] === '}') {
+        depth -= 1
+        if (depth === 0) return canvas.slice(at, i + 1)
+      }
+    }
+    return ''
+  })()
+  check(section, 'TASK_ACTION_MATRIX 被 taskActionsFor 消费（防死常量漂移）',
+    canvas.includes('const TASK_ACTION_MATRIX = [') && actionsForBody.includes('TASK_ACTION_MATRIX'),
+    actionsForBody.length > 0 ? actionsForBody.split(String.fromCharCode(10))[0].trim() : 'taskActionsFor 函数体未抽出')
   const clientRows = [...canvas.matchAll(/\{\s*action: '(\w+)',\s*from: \[([^\]]*)\],?\s*\}/g)]
     .map((m) => ({ action: m[1], from: m[2].split(',').map((s) => s.trim().replace(/'/g, '')).filter((s) => s !== '') }))
   const clientMatrix = new Map(clientRows.map((row) => [
@@ -873,10 +899,163 @@ function check(section, label, ok, extra) {
   }
 }
 
+// ── 19e. 运行时冒烟（Task 7.5 评审 WARN 核心建议：把「临时拼脚本跑一遍」固化成门禁段）──
+// 背景：Task 7 的运行时冒烟是评审时现场拼脚本、跑完即删，仓内不留证据——下一个人改坏矩阵或
+// 回落链时，全是文本断言的 render-task 段照样全绿。本次评审的 Issue 1 正是这么漏过去的：
+// selfcheck 281/0，而默认态节点在真机上淡影+虚边框。本节把同一手法固化成可执行段——从
+// **拼接产物 src/client.js** 按括号计数抽出真实定义块（不是手写复刻：复刻会随源码漂移而
+// 静默失效），new Function 装配后对行为下断言。
+// 约束：不依赖网络、不快照外部文件、selfcheck 单进程可重复跑；抽取/装配失败时**每一条**
+// 行为断言都要红并报「缺哪一块」，不搞「装配失败就整段跳过」——那也是静默失效形态。
+{
+  const section = 'runtime-smoke'
+  const built = readFileSync(join(root, 'src', 'client.js'), 'utf8')
+  // 抽「声明 + 初始化体」：从 marker 起找第一个 { 或 [（初始化体开口），只数这一种括号到归零。
+  // 数组常量（TASK_ACTION_MATRIX = [）与对象/函数体走同一条路。
+  const extractDecl = (src, marker) => {
+    const at = src.indexOf(marker)
+    if (at < 0) throw new Error('抽取失败：找不到声明 ' + marker)
+    const openAt = src.slice(at).search(/[{[]/)
+    if (openAt < 0) throw new Error('抽取失败：' + marker + ' 无初始化体')
+    const opener = src[at + openAt]
+    const closer = opener === '{' ? '}' : ']'
+    let depth = 0
+    for (let i = at + openAt; i < src.length; i++) {
+      if (src[i] === opener) depth += 1
+      else if (src[i] === closer) {
+        depth -= 1
+        if (depth === 0) return src.slice(at, i + 1)
+      }
+    }
+    throw new Error('抽取失败：' + marker + ' 括号不闭合')
+  }
+  // 依赖最小集：taskPhaseMeta → TASK_PHASE_TONE/TASK_PHASE_LABEL_KEY/t；
+  // taskActionsFor → TASK_ACTION_MATRIX/TASK_ACTION_LABEL_KEY/t；
+  // emptyTaskState/nodeStatusOf/edgeStateOf/taskBlockKindLabel 零外部依赖（纯函数）。
+  const DECLS = [
+    ['emptyTaskState', 'function emptyTaskState()'],
+    ['nodeStatusOf', 'function nodeStatusOf('],
+    ['edgeStateOf', 'function edgeStateOf('],
+    ['TASK_PHASE_TONE', 'const TASK_PHASE_TONE ='],
+    ['TASK_PHASE_LABEL_KEY', 'const TASK_PHASE_LABEL_KEY ='],
+    ['taskPhaseMeta', 'const taskPhaseMeta ='],
+    ['TASK_ACTION_MATRIX', 'const TASK_ACTION_MATRIX ='],
+    ['TASK_ACTION_LABEL_KEY', 'const TASK_ACTION_LABEL_KEY ='],
+    ['taskActionsFor', 'const taskActionsFor ='],
+    ['taskBlockKindLabel', 'const taskBlockKindLabel ='],
+  ]
+  let api = null
+  let smokeError = ''
+  try {
+    const parts = DECLS.map(([, marker]) => extractDecl(built, marker))
+    // t 桩取真实词条（抽取产物里的 DICT.zh）：标签断言查的是真文案，不是键名回显
+    const DICT = new Function(extractDecl(built, 'const DICT =') + '; return DICT')()
+    api = new Function('t', parts.join(String.fromCharCode(10)) + String.fromCharCode(10)
+      + 'return { ' + DECLS.map(([name]) => name).join(', ') + ' }')(DICT.zh)
+  } catch (problem) {
+    smokeError = String(problem?.message ?? problem)
+  }
+  check(section, '十定义块抽取 + new Function 装配执行无异常', api !== null,
+    smokeError || DECLS.map(([name]) => name).join(' '))
+  const PHASES = ['armed', 'active', 'paused', 'blocked', 'complete', 'disarmed', 'none']
+  const EDGE = { id: 'e1', from: 'n1', to: 'n2' }
+  // 与 host TASK_TRANSITIONS 真矩阵逐相位实算对照（集合相等；'*' 行对全部相位生效）。
+  // 触发词白名单与 render-task 段同口径（host 表里还有 create/publish 自动迁移，不进菜单）。
+  const hostActions = (phase) => {
+    if (phase === 'none') return []
+    const set = new Set()
+    for (const row of taskManager.TASK_TRANSITIONS) {
+      if (!['pause', 'resume', 'block', 'complete', 'clear'].includes(row.trigger)) continue
+      if (row.from === '*' || row.from === phase) set.add(row.trigger)
+    }
+    return [...set].sort()
+  }
+  const KINDS = ['run-failed', 'await-timeout', 'node-error', 'max-rounds', 'user-stop']
+  // 每条断言返回 [是否通过, 实际值]；装配失败时用同一机制逐条红（不跳过）。
+  const BEHAVIOR = [
+    ["taskPhaseMeta('blocked').tone = 错误红（design §6 逐字：--dsw-alias-state-error-primary）", (a) => {
+      const tone = a.taskPhaseMeta('blocked').tone
+      return [tone === 'var(--dsw-alias-state-error-primary)', tone]
+    }],
+    ['七相位全覆盖（六相位 + none；phase 自反且 tone/label 非空）', (a) => {
+      const meta = (phase) => a.taskPhaseMeta(phase)
+      return [PHASES.every((p) => meta(p).phase === p && meta(p).tone.length > 0 && meta(p).label.length > 0),
+        PHASES.map((p) => p + '=' + meta(p).tone).join(' ')]
+    }],
+    ['未知相位回落 none（中性色 + 「无任务」文案）', (a) => {
+      const meta = a.taskPhaseMeta('bogus-phase')
+      return [meta.phase === 'none' && meta.tone === 'var(--dsw-alias-border-l1)' && meta.label.length > 0,
+        JSON.stringify(meta)]
+    }],
+    ["taskActionsFor('blocked') === ['clear']（host 矩阵：blocked 只能 clear）", (a) => {
+      const list = a.taskActionsFor('blocked').map((row) => row.action)
+      return [JSON.stringify(list) === JSON.stringify(['clear']), JSON.stringify(list)]
+    }],
+    ['七相位菜单 = host TASK_TRANSITIONS 实算（none 为空列表）', (a) => {
+      const actions = (phase) => a.taskActionsFor(phase).map((row) => row.action)
+      const drift = PHASES.filter((p) => JSON.stringify([...actions(p)].sort()) !== JSON.stringify(hostActions(p)))
+      return [drift.length === 0, drift.length
+        ? '漂移: ' + drift.map((p) => p + ' 实际[' + actions(p).join(',') + '] 期望[' + hostActions(p).join(',') + ']').join(' | ')
+        : PHASES.map((p) => p + '[' + actions(p).join(',') + ']').join(' ')]
+    }],
+    ['菜单项 label 全部非空（漏一个标签，菜单就出现空文案）', (a) => [
+      PHASES.every((p) => a.taskActionsFor(p).every((row) => typeof row.label === 'string' && row.label.length > 0)),
+      PHASES.map((p) => p + ':' + a.taskActionsFor(p).map((row) => row.label).join('/')).join(' '),
+    ]],
+    ['TASK_ACTION_MATRIX 无死行（5 行动作全部被某相位菜单消费）', (a) => {
+      const consumed = new Set(PHASES.flatMap((p) => a.taskActionsFor(p).map((row) => row.action)))
+      return [a.TASK_ACTION_MATRIX.length === 5 && a.TASK_ACTION_MATRIX.every((row) => consumed.has(row.action)),
+        a.TASK_ACTION_MATRIX.map((row) => row.action + (consumed.has(row.action) ? '' : '(死)')).join(' ')]
+    }],
+    ['nodeStatusOf 默认态回落 idle（emptyTaskState：手画新画布 / 两轮之间）', (a) => {
+      const got = a.nodeStatusOf({}, a.emptyTaskState(), 'n1')
+      return [got === 'idle', got]
+    }],
+    ['nodeStatusOf Issue 1 行为锚：runStatus 缺失也回落 idle（不是 pending）', (a) => {
+      const got = a.nodeStatusOf({}, { runStatus: undefined }, 'n1')
+      return [got === 'idle', got]
+    }],
+    ['nodeStatusOf 活性路径：runStatus running → running', (a) => {
+      const got = a.nodeStatusOf({}, { runStatus: 'running' }, 'n1')
+      return [got === 'running', got]
+    }],
+    ['nodeStatusOf 优先级：稀疏表 > run.nodes > runStatus 末级回落', (a) => {
+      const sparse = a.nodeStatusOf({ n1: 'succeeded' }, a.emptyTaskState(), 'n1')
+      const slot = a.nodeStatusOf({}, { runStatus: 'running', nodes: { n1: { status: 'failed' } } }, 'n1')
+      return [sparse === 'succeeded' && slot === 'failed', '稀疏表=' + sparse + ' run.nodes=' + slot]
+    }],
+    ['edgeStateOf 默认态 idle（空表 + emptyTaskState / runStatus 缺失两种读法）', (a) => {
+      const one = a.edgeStateOf({}, a.emptyTaskState(), EDGE)
+      const two = a.edgeStateOf({}, { runStatus: undefined }, EDGE)
+      return [one === 'idle' && two === 'idle', one + ' / ' + two]
+    }],
+    ['taskBlockKindLabel 六值标签非空（未知 kind 回落原文、空 kind 回落其他）', (a) => {
+      const known = KINDS.map((kind) => a.taskBlockKindLabel({ kind }))
+      const unknown = a.taskBlockKindLabel({ kind: 'weird-kind' })
+      const empty = a.taskBlockKindLabel({})
+      return [known.every((label) => label.length > 0) && unknown === 'weird-kind' && empty.length > 0,
+        known.join('/') + ' | 未知=' + unknown + ' 空=' + empty]
+    }],
+  ]
+  for (const [label, probe] of BEHAVIOR) {
+    let ok = false
+    let extra = ''
+    try {
+      if (api === null) throw new Error(smokeError || '装配失败')
+      const [passed, detail] = probe(api)
+      ok = passed
+      extra = detail
+    } catch (problem) {
+      ok = false
+      extra = String(problem?.message ?? problem)
+    }
+    check(section, label, ok, extra)
+  }
+}
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
 {
   const section = 'meta-guard'
-  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task']
+  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task', 'runtime-smoke']
   const seen = new Set(results.map((r) => r.section))
   const missing = REQUIRED_SECTIONS.filter((name) => !seen.has(name))
   check(section, '必需 section 全部执行（routing 曾被吞进 4.6KB 注释静默失效）', missing.length === 0, missing.length ? '缺失: ' + missing.join(',') : '')
@@ -929,7 +1108,13 @@ function check(section, label, ok, extra) {
   // factory 内多一层包装，与 createStore/useStoreValue/applyFrame/pushLog 同在
   // depth 2（Task 6 报告 §2.4 作用域自查实测口径）。taskHub/runStreamHub 是
   // const 对象声明而非 function 声明，匹配口径对第二名单同时认两种声明行。
-  const TASK6_FNS = ['emptyTaskState', 'taskViewToState', 'taskViewKey', 'mergeTaskView', 'loadTask', 'taskHub', 'useTask', 'runStreamHub', 'useRunStream']
+  // Task 7.5 补：08-canvas 的 Task 7 渲染声明（taskPhaseMeta / taskActionsFor /
+  // runTaskAction / submitTaskBlock / taskBlockKindLabel / TASK_ACTION_MATRIX /
+  // TASK_PHASE_TONE / TASK_PHASE_LABEL_KEY / TASK_ACTION_LABEL_KEY）同在 depth 2
+  // （Task 7 渲染代码位于 CanvasTab 组件体内，实测深度 2），并入同一名单同口径守护——
+  // 拆分脚本把任一声明包进块语句（step2 事故形态）即 depth 3，本条转红。
+  const TASK6_FNS = ['emptyTaskState', 'taskViewToState', 'taskViewKey', 'mergeTaskView', 'loadTask', 'taskHub', 'useTask', 'runStreamHub', 'useRunStream',
+    'TASK_PHASE_TONE', 'TASK_PHASE_LABEL_KEY', 'taskPhaseMeta', 'TASK_ACTION_MATRIX', 'TASK_ACTION_LABEL_KEY', 'taskActionsFor', 'taskBlockKindLabel', 'runTaskAction', 'submitTaskBlock']
   const built = readFileSync(join(root, 'src', 'client.js'), 'utf8')
   const lines = built.split(String.fromCharCode(10))
   let depth = 0
@@ -952,11 +1137,11 @@ function check(section, label, ok, extra) {
   const task6Uniq = [...new Set(TASK6_FNS.map((name) => depths[name]).filter((d) => d !== undefined))]
   check(section, '拆分函数全部存在', missing.length === 0, missing.length ? '缺: ' + missing.join(',') : SPLIT_FNS.length + ' 个')
   check(section, '拆分函数全部同层（无嵌套错位）', uniq.length === 1 && uniq[0] === 1, '深度集合 [' + uniq.join(',') + ']（期望 [1]）')
-  // 第二名单：存在性 + 同层。深度必须全等于 2——等于 1 说明 03-api 分片被提到
+  // 第二名单：存在性 + 同层。深度必须全等于 2——等于 1 说明分片被提到
   // 工厂外层（边界表漂移），三层说明整段被包进块语句（嵌套声明事故类）
-  check(section, 'Task 6 顶层声明全部存在（03-api 9 项）', task6Missing.length === 0,
+  check(section, 'Task 6+7 顶层声明全部存在（03-api 9 项 + 08-canvas 9 项）', task6Missing.length === 0,
     task6Missing.length ? '缺: ' + task6Missing.join(',') : TASK6_FNS.length + ' 个')
-  check(section, 'Task 6 顶层声明全部同层（depth 2，不得 depth 1 也不得三层）',
+  check(section, 'Task 6+7 顶层声明全部同层（depth 2，不得 depth 1 也不得三层）',
     task6Uniq.length === 1 && task6Uniq[0] === 2, '深度集合 [' + task6Uniq.join(',') + ']（期望 [2]）')
   // 空壳防护：function 声明行的下一行不能紧接另一个 function 声明（step2 事故特征）
   const src = readFileSync(join(root, 'src', 'client', '05-engine.js'), 'utf8').split(String.fromCharCode(10))

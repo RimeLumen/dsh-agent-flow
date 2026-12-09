@@ -1834,10 +1834,10 @@ window.__ModuleLoader__.load({
     function nodeStatusOf(nodeStatusMap, run, id) {
       return (nodeStatusMap ?? {})[id]
         ?? run?.nodes?.[id]?.status
-        ?? (run?.status === 'idle' ? 'idle' : 'pending')
+        ?? (run?.runStatus === 'idle' ? 'idle' : run?.runStatus === 'running' ? 'running' : run?.runStatus ? 'pending' : 'idle') // Task 7.5：同口径改读 runStatus；runStatus 缺失/无 run（手画新画布、两轮之间）必须回落 idle，不能落 pending（否则全画布节点淡影+虚边框的用户可见回归）
     }
     function edgeStateOf(nodeStatusMap, run, edge) {
-      if (run?.status === 'idle' && !Object.keys(nodeStatusMap ?? {}).length) return 'idle'
+      if (run?.runStatus === 'idle' && !Object.keys(nodeStatusMap ?? {}).length) return 'idle'
       if (nodeStatusMap?.[edge.from] === 'succeeded' && nodeStatusMap?.[edge.to] === 'running') return 'active'
       if (nodeStatusMap?.[edge.from] === 'succeeded') return 'done'
       if (nodeStatusMap?.[edge.from] === 'failed') return 'dead'
