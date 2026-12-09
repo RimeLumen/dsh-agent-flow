@@ -304,7 +304,7 @@ function check(section, label, ok, extra) {
 
   // R6.1 后工具定义在 flow-tools.js（index.js 只留注册循环）
   const flowTools = readFileSync(join(root, 'src', 'host', 'flow-tools.js'), 'utf8')
-  for (const tool of ['flow_plan', 'flow_progress', 'flow_compose', 'flow_status']) {
+  for (const tool of ['flow_plan', 'flow_progress', 'flow_compose', 'flow_status', 'flow_task']) {
     check(section, `工具 ${tool} 已注册`, flowTools.includes(`name: '${tool}'`) && hostIndex.includes('setupFlowTools'))
   }
   check(section, '收件箱监听已接上（插件自主拆解）', hostIndex.includes("ctx.on('agent/inbox/inserted'"))
@@ -1052,10 +1052,289 @@ function check(section, label, ok, extra) {
     check(section, label, ok, extra)
   }
 }
+// ── 19f. Task 8 工具面（design §7：flow_status 增量快照 / flow_plan CAS 预条件 / flow_task 五动作）──
+// 背景：Task 8 把任务生命周期接到模型面。文本断言只能证明「字符串在文件里」，
+// 证明不了「调 flow_task 真的暂停了任务、传错 revision 真的被拒、任务侧拒绝真的
+// 上浮」——本节用真实模块（setupFlowTools + createTaskManager）装配一次工具面，
+// 对行为下断言：plans 桩按 plan.js publishTaskRound 的口径把画布发布委托给同一个
+// TaskManager，因此「任务侧拒绝是否上浮」与生产同构。装配失败时每条断言逐条红并
+// 报「缺什么」，不搞「装配失败就整段跳过」（那也是静默失效形态）。
+{
+  const section = 'tool-task'
+  const flowToolsSrc = readFileSync(join(root, 'src', 'host', 'flow-tools.js'), 'utf8')
+  const taskRouteSrc = readFileSync(join(root, 'src', 'host', 'routes', 'task.js'), 'utf8')
+  const flowToolsMod = await import(new URL('file://' + join(hostDir, 'flow-tools.js').replace(/\\/g, '/')))
+  const taskRouteMod = await import(new URL('file://' + join(hostDir, 'routes', 'task.js').replace(/\\/g, '/')))
+
+  // ── 装配：store 桩 + 真 TaskManager + registry.tasks（index.js 生产形态）──
+  const store = {
+    state: { workflows: [], tasks: [], prefs: {} },
+    ready: async () => {},
+    mutate: async (fn) => fn(store.state),
+  }
+  let world = null
+  let smokeError = ''
+  try {
+    const tasksMgr = taskManager.createTaskManager({ store, log: () => {} })
+    const plansCalls = []
+    const plans = {
+      // 与 plan.js publishTaskRound 同构：画布发布后把轮次落进同一个 TaskManager
+      // （无任务则 create），任务侧拒绝原样回 null——工具面上浮逻辑靠它才被测到。
+      publish: async (sessionId, input = {}) => {
+        plansCalls.push(sessionId)
+        const title = typeof input?.title === 'string' && input.title.trim() !== '' ? input.title.trim() : '本轮流程'
+        const round = await tasksMgr.publish(sessionId, { objective: title, maxRounds: 50 })
+        return {
+          plan: { steps: [], phases: [], warnings: [] },
+          workflow: { id: `wf_${sessionId}`, name: title, nodes: [] },
+          task: round.task ?? null,
+        }
+      },
+      confirm: async () => {},
+      skip: async () => {},
+      waitFor: async () => ({ status: 'confirmed' }),
+      read: () => null,
+    }
+    const registered = new Map()
+    const toolRegistration = {}
+    flowToolsMod.setupFlowTools({
+      store,
+      registry: { tasks: tasksMgr, list: () => [] },
+      plans,
+      effectiveFor: () => ({ mode: 'preload', profileName: '冒烟', source: 'selfcheck', skillPreload: [], skillIndex: [], toolAllow: null }),
+      configDefaults: { planTimeoutMs: 120000 },
+      log: () => {},
+      toolRegistration,
+      confirmMode: 'auto',
+    }, (def) => { registered.set(def.name, def); return () => registered.delete(def.name) })
+    world = { registered, plansCalls, toolRegistration, tasksMgr }
+  } catch (problem) {
+    smokeError = String(problem?.message ?? problem)
+  }
+  const run = async (name, args, sessionId) => {
+    const def = world.registered.get(name)
+    if (!def) throw new Error(`工具 ${name} 未注册`)
+    return def.execute(args, { agent: { id: sessionId } })
+  }
+  const probe = async (label, fn) => {
+    let ok = false
+    let extra = ''
+    try {
+      if (world === null) throw new Error(smokeError || '工具面装配失败')
+      const [passed, detail] = await fn()
+      ok = passed
+      extra = detail
+    } catch (problem) {
+      ok = false
+      extra = String(problem?.message ?? problem)
+    }
+    check(section, label, ok, extra)
+  }
+
+  await probe('五工具注册（flow_status/flow_plan/flow_progress/flow_compose/flow_task）', async () => {
+    const names = [...world.registered.keys()].sort()
+    const want = ['flow_compose', 'flow_plan', 'flow_progress', 'flow_status', 'flow_task']
+    return [JSON.stringify(names) === JSON.stringify(want), names.join(',') || '(空)']
+  })
+  await probe('flow_task 注册即置 toolRegistration.flow_task', async () => [
+    world.toolRegistration.flow_task === true, String(world.toolRegistration.flow_task)
+  ])
+  // 括号错位回归守护（Task 8 实施中实测抓到）：flow_plan 的 properties 曾提前闭合，
+  // mode/layout/phases 掉到 parameters 根上，被 additionalProperties:false 一律拒之门外
+  // （宿主 dispatch 前校验 parameters）——声明了却永远传不进去的静默缺陷。这里钉住
+  // 「每个工具的 parameters 根只剩 schema 关键词」，防再犯。
+  await probe('parameters 根无错位字段（五工具根键只剩 type/properties/required/additionalProperties）', async () => {
+    const allowed = new Set(['type', 'properties', 'required', 'additionalProperties'])
+    const drift = []
+    for (const [name, def] of world.registered) {
+      const extra = Object.keys(def.parameters ?? {}).filter((k) => !allowed.has(k))
+      if (extra.length > 0) drift.push(`${name}:[${extra.join(',')}]`)
+    }
+    return [drift.length === 0, drift.join(' ') || '五工具均合规']
+  })
+  await probe('flow_plan 七参数齐备（title/summary/steps/mode/layout/expectedRevision/phases）', async () => {
+    const props = Object.keys(world.registered.get('flow_plan').parameters.properties)
+    const want = ['title', 'summary', 'steps', 'mode', 'layout', 'expectedRevision', 'phases']
+    return [want.every((k) => props.includes(k)) && props.length === want.length, props.join(',')]
+  })
+
+  await probe('flow_status 无任务给哨兵（phase=none，数值/目标/阻塞全 null）', async () => {
+    const got = await run('flow_status', {}, 'sess-empty')
+    return [got.phase === 'none' && got.revision === null && got.roundsStarted === null
+      && got.maxRounds === null && got.blocked === null && got.objective === null
+      && String(got.text).includes('phase=none'),
+      `phase=${got.phase} revision=${got.revision} objective=${got.objective}`]
+  })
+  await probe('flow_status 任务在役时摘录六字段（phase/revision/轮次/上限/阻塞/目标）', async () => {
+    await world.tasksMgr.publish('sess-status', { objective: '目标甲', maxRounds: 50 })
+    const got = await run('flow_status', {}, 'sess-status')
+    return [got.phase === 'active' && got.revision === 1 && got.roundsStarted === 1 && got.maxRounds === 50
+      && got.blocked === null && got.objective === '目标甲' && String(got.text).includes('phase=active'),
+      JSON.stringify({ phase: got.phase, revision: got.revision, roundsStarted: got.roundsStarted, maxRounds: got.maxRounds, objective: got.objective })]
+  })
+  await probe('flow_status blocked 时摘录阻塞四元组并在文本留痕', async () => {
+    const blocked = await run('flow_task', { action: 'block', kind: 'user-stop', detail: '等用户给凭据' }, 'sess-status')
+    const got = await run('flow_status', {}, 'sess-status')
+    return [blocked.ok === true && got.phase === 'blocked' && got.blocked?.kind === 'user-stop'
+      && got.blocked?.detail === '等用户给凭据' && String(got.text).includes('阻塞'),
+      `blocked.ok=${blocked.ok} phase=${got.phase} kind=${got.blocked?.kind}`]
+  })
+
+  await probe('flow_plan 参数带 expectedRevision（number；description 说明 CAS/并发/回传）', async () => {
+    const p = world.registered.get('flow_plan').parameters.properties.expectedRevision
+    const d = String(p?.description ?? '')
+    return [Boolean(p) && p.type === 'number' && /revision/i.test(d)
+      && /last-write-wins|concurren/i.test(d) && /revision-conflict/i.test(d),
+      JSON.stringify(p ?? null).slice(0, 200)]
+  })
+  await probe('flow_plan CAS 不符：不发布画布 + 回 REVISION_CONFLICT 与当前 revision', async () => {
+    const before = world.plansCalls.length
+    const got = await run('flow_plan', { title: '不该发布的计划', steps: [{ title: 'x' }], expectedRevision: 7 }, 'sess-empty')
+    return [got.status === 'revision-conflict' && got.revision === 0 && world.plansCalls.length === before
+      && String(got.text).includes('REVISION_CONFLICT'),
+      `status=${got.status} revision=${got.revision} 发布调用=${world.plansCalls.length - before}`]
+  })
+  await probe('flow_plan 不带 expectedRevision：向后兼容 last-write-wins 正常发布', async () => {
+    const got = await run('flow_plan', { title: '正常计划', steps: [{ title: '步一' }] }, 'sess-plan')
+    return [got.status === 'confirmed' && got.revision === 1 && got.task?.phase === 'active',
+      `status=${got.status} revision=${got.revision} phase=${got.task?.phase}`]
+  })
+  await probe('flow_plan CAS 相符：严格预条件放行并 revision+1（轮次+1）', async () => {
+    const got = await run('flow_plan', { title: '第二轮', steps: [{ title: '步一' }], expectedRevision: 1 }, 'sess-plan')
+    return [got.status === 'confirmed' && got.revision === 2 && got.task?.roundsStarted === 2,
+      `status=${got.status} revision=${got.revision} rounds=${got.task?.roundsStarted}`]
+  })
+  await probe('flow_plan CAS 过期：拒发布 + 回传最新 revision 供重试', async () => {
+    const before = world.plansCalls.length
+    const got = await run('flow_plan', { title: '过期计划', steps: [{ title: '步一' }], expectedRevision: 1 }, 'sess-plan')
+    return [got.status === 'revision-conflict' && got.revision === 2 && world.plansCalls.length === before,
+      `status=${got.status} revision=${got.revision} 发布调用=${world.plansCalls.length - before}`]
+  })
+  await probe('flow_plan 任务侧拒绝上浮（Task 3 疑虑③）：画布照发，文本带 PHASE_CONFLICT 与当前相位', async () => {
+    await run('flow_task', { action: 'block', kind: 'user-stop', detail: '阻塞后还来发布' }, 'sess-plan')
+    const before = world.plansCalls.length
+    const got = await run('flow_plan', { title: '阻塞后的计划', steps: [{ title: '步一' }] }, 'sess-plan')
+    return [got.status === 'confirmed' && String(got.text).includes('PHASE_CONFLICT')
+      && String(got.text).includes('blocked') && world.plansCalls.length === before + 1 && got.revision === 3,
+      `status=${got.status} revision=${got.revision} 发布调用=${world.plansCalls.length - before} text=${String(got.text).slice(0, 90)}`]
+  })
+
+  await probe('flow_task description：五动作 + 先判 ok 契约 + 六错误码 + complete 终局出口', async () => {
+    const desc = String(world.registered.get('flow_task').description)
+    const codes = ['REVISION_CONFLICT', 'PHASE_CONFLICT', 'BLOCK_REASON_REQUIRED', 'PLAN_NOT_CONFIRMED', 'RUN_NOT_SUCCEEDED', 'NO_TASK']
+    const hasActions = ['pause', 'resume', 'block', 'complete', 'clear'].every((a) => desc.includes(a))
+    const hasContract = /check\s+ok|ok\s+first/i.test(desc)
+    const hasCodes = codes.every((c) => desc.includes(c))
+    const hasExit = /clear/i.test(desc) && /no\s+complete.{0,12}active|terminal/i.test(desc)
+    return [hasActions && hasContract && hasCodes && hasExit,
+      `actions=${hasActions} contract=${hasContract} codes=${hasCodes} exit=${hasExit}`]
+  })
+  await probe('flow_task action 即 TaskManager（与路由 TASK_ACTIONS 同源五值）', async () => {
+    const p = world.registered.get('flow_task').parameters.properties.action
+    const same = JSON.stringify(p.enum) === JSON.stringify([...taskRouteMod.TASK_ACTIONS])
+      && JSON.stringify([...taskRouteMod.TASK_ACTIONS]) === JSON.stringify(['pause', 'resume', 'block', 'complete', 'clear'])
+    return [same && taskRouteSrc.includes('TASK_ACTIONS = Object.freeze'), JSON.stringify(p.enum)]
+  })
+  await probe('flow_task 未知动作 → VALIDATION（不落盘、不动任务）', async () => {
+    const got = await run('flow_task', { action: 'nope' }, 'sess-empty')
+    return [got.ok === false && got.error === 'VALIDATION' && got.task === undefined,
+      `ok=${got.ok} error=${got.error}`]
+  })
+  await probe('flow_task 无任务会话 → NO_TASK', async () => {
+    const got = await run('flow_task', { action: 'pause' }, 'sess-empty')
+    return [got.ok === false && got.error === 'NO_TASK' && /NO_TASK|不可用/.test(String(got.text)),
+      `ok=${got.ok} error=${got.error}`]
+  })
+  await probe('flow_task expectedRevision=null 明确不带 CAS（宽松路径，不 coerce 成 0/1 造伪冲突）', async () => {
+    await world.tasksMgr.publish('sess-nullcas', { objective: '宽松', maxRounds: 50 })
+    const got = await run('flow_task', { action: 'pause', expectedRevision: null }, 'sess-nullcas')
+    return [got.ok === true && got.task?.phase === 'paused' && got.task?.revision === 2,
+      `ok=${got.ok} error=${got.error ?? '-'} phase=${got.task?.phase} revision=${got.task?.revision}`]
+  })
+  await probe('flow_task 过期 expectedRevision → REVISION_CONFLICT 且回传当前 revision', async () => {
+    const got = await run('flow_task', { action: 'pause', expectedRevision: 99 }, 'sess-status')
+    return [got.ok === false && got.error === 'REVISION_CONFLICT' && got.revision === 2
+      && String(got.text).includes('REVISION_CONFLICT'),
+      `ok=${got.ok} error=${got.error} revision=${got.revision}`]
+  })
+  await probe('flow_task blocked 会话 resume/complete → PHASE_CONFLICT（相位矩阵单一真源）', async () => {
+    const resume = await run('flow_task', { action: 'resume' }, 'sess-status')
+    const complete = await run('flow_task', { action: 'complete' }, 'sess-status')
+    return [resume.ok === false && resume.error === 'PHASE_CONFLICT'
+      && complete.ok === false && complete.error === 'PHASE_CONFLICT',
+      `resume=${resume.error} complete=${complete.error}`]
+  })
+  await probe('flow_task block 缺 detail → BLOCK_REASON_REQUIRED（不允许无因阻塞）', async () => {
+    const got = await run('flow_task', { action: 'block' }, 'sess-status')
+    return [got.ok === false && got.error === 'BLOCK_REASON_REQUIRED', `ok=${got.ok} error=${got.error}`]
+  })
+  await probe('flow_task pause→resume→clear 往返（ok 真时 task 是动作后视图，history 留痕）', async () => {
+    await world.tasksMgr.publish('sess-ops', { objective: '往返', maxRounds: 50 })
+    const paused = await run('flow_task', { action: 'pause', expectedRevision: 1 }, 'sess-ops')
+    const resumed = await run('flow_task', { action: 'resume', expectedRevision: 2 }, 'sess-ops')
+    const cleared = await run('flow_task', { action: 'clear' }, 'sess-ops')
+    const last = cleared.task?.history?.[cleared.task.history.length - 1]
+    return [paused.ok === true && paused.task.phase === 'paused'
+      && resumed.ok === true && resumed.task.phase === 'active'
+      && cleared.ok === true && cleared.task.phase === 'disarmed' && cleared.task.activation === 'disarmed'
+      && last?.action === 'clear' && last.from === 'active',
+      `paused=${paused.task?.phase} resumed=${resumed.task?.phase} cleared=${cleared.task?.phase} last=${last?.action}/${last?.from}`]
+  })
+  await probe('flow_task complete 双前提：未确认 → PLAN_NOT_CONFIRMED；确认未跑成 → RUN_NOT_SUCCEEDED', async () => {
+    await world.tasksMgr.publish('sess-complete', { objective: '收尾', maxRounds: 50 })
+    const noPlan = await run('flow_task', { action: 'complete' }, 'sess-complete')
+    await world.tasksMgr.settleRound('sess-complete', { outcome: 'confirmed' })
+    await world.tasksMgr.attachRun('sess-complete', 'run-1')
+    const noRun = await run('flow_task', { action: 'complete' }, 'sess-complete')
+    return [noPlan.ok === false && noPlan.error === 'PLAN_NOT_CONFIRMED'
+      && noRun.ok === false && noRun.error === 'RUN_NOT_SUCCEEDED',
+      `noPlan=${noPlan.error} noRun=${noRun.error}`]
+  })
+  await probe('complete 后唯一出口是 clear（Task 5 疑虑②裁决：无 complete→active 行）', async () => {
+    await world.tasksMgr.onRunEnd('sess-complete', 'succeeded')
+    const again = await run('flow_task', { action: 'complete' }, 'sess-complete')
+    const cleared = await run('flow_task', { action: 'clear' }, 'sess-complete')
+    const afterClear = await run('flow_task', { action: 'complete' }, 'sess-complete')
+    return [again.error === 'PHASE_CONFLICT' && again.ok === false
+      && cleared.ok === true && cleared.task.phase === 'disarmed'
+      && afterClear.ok === false && afterClear.error === 'PHASE_CONFLICT',
+      `again=${again.error} cleared=${cleared.task?.phase} afterClear=${afterClear.error}`]
+  })
+  await probe('clear→disarmed 后 flow_plan 重新武装续跑（「重新开始」的既有出口）', async () => {
+    const got = await run('flow_plan', { title: '重新开始', steps: [{ title: '步一' }] }, 'sess-complete')
+    return [got.status === 'confirmed' && got.task?.phase === 'active'
+      && String(got.text).indexOf('PHASE_CONFLICT') < 0,
+      `status=${got.status} phase=${got.task?.phase} revision=${got.revision}`]
+  })
+
+  await probe('CAS 判型与 routes/task.js 同口径（typeof 门禁在先，不裸 Number() coerce 非参与值）', async () => {
+    const gate = flowToolsSrc.includes("typeof raw === 'number' || typeof raw === 'string'")
+      && flowToolsSrc.includes("String(raw).trim() !== ''")
+    const sameAsRoute = taskRouteSrc.includes("typeof raw === 'number' || typeof raw === 'string'")
+    return [gate && sameAsRoute, `工具面门禁=${gate} 路由同源=${sameAsRoute}`]
+  })
+  await probe('flow_status 六摘录字段写进响应体（增量追加，既有文本行不动）', async () => {
+    const fields = ['phase', 'revision', 'roundsStarted', 'maxRounds', 'blocked', 'objective']
+      .every((f) => flowToolsSrc.includes(`${f}: taskView?.${f} ??`))
+    return [fields && flowToolsSrc.includes("?? 'none'"), `六字段=${fields} 哨兵=${flowToolsSrc.includes("?? 'none'")}`]
+  })
+  await probe('flow_status description 补 phase 六值语义与 revision/CAS 用途', async () => {
+    const desc = String(world.registered.get('flow_status').description)
+    const phases = ['armed', 'active', 'paused', 'blocked', 'complete', 'disarmed'].every((p) => desc.includes(p))
+    const cas = /revision/i.test(desc) && /cas|expectedRevision/i.test(desc)
+    return [phases && cas, `六相位=${phases} CAS 指引=${cas}`]
+  })
+  await probe('flow_plan description 说明 expectedRevision 并发防重入与 clear 出口', async () => {
+    const desc = String(world.registered.get('flow_plan').description)
+    return [/last-write-wins|concurren/i.test(desc) && /expectedRevision/i.test(desc) && /clear/i.test(desc),
+      desc.slice(0, 120)]
+  })
+}
+
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
 {
   const section = 'meta-guard'
-  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task', 'runtime-smoke']
+  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task', 'runtime-smoke', 'tool-task']
   const seen = new Set(results.map((r) => r.section))
   const missing = REQUIRED_SECTIONS.filter((name) => !seen.has(name))
   check(section, '必需 section 全部执行（routing 曾被吞进 4.6KB 注释静默失效）', missing.length === 0, missing.length ? '缺失: ' + missing.join(',') : '')
