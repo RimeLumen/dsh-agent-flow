@@ -176,15 +176,17 @@
       const run = useRunStream(runId)
 
       useEffect(() => {
-        // D3 内容比较：仅当 runId/status/cursor 内容变化才 set——此前每次 effect 运行都传新对象，
+        // D3 内容比较：仅当 runId/runStatus/cursor 内容变化才 set——此前每次 effect 运行都传新对象，
         // useSyncExternalStore 订阅者（CanvasTabTitle 等）被无条件强制重渲染（memo 挡不住 store 驱动），
         // 父级风暴期叠加 store 通知即构成 #301 的第二条通道。
+        // Task 7 拆桥：activeRun 别名已删，本 effect 直接读写的就是 taskStore 单一真源
+        // （run 指针三字段与 useRunStream 同源，比较永不相差 → set 不触发，守护语义不变）。
         const cursorKey = (run.cursor ?? []).join(',')
-        const same = activeRun.get()
-        if (same.runId !== runId || same.status !== run.status || (same.cursor ?? []).join(',') !== cursorKey) {
-          activeRun.set({ runId, status: run.status, cursor: run.cursor })
+        const same = taskStore.get()
+        if (same.runId !== runId || same.runStatus !== run.runStatus || (same.cursor ?? []).join(',') !== cursorKey) {
+          taskStore.set({ runId, runStatus: run.runStatus, cursor: run.cursor })
         }
-      }, [runId, run.status, run.cursor])
+      }, [runId, run.runStatus, run.cursor])
 
       useEffect(() => {
         let closed = false
@@ -704,7 +706,7 @@
             failures = 0
             const signature = flowsSignature(items)
             setFlows((prev) => (flowsSignature(prev) === signature ? prev : items))
-            if (dirty || run.status !== 'idle') return
+            if (dirty || run.runStatus !== 'idle') return
             const sessionFlow = sessionId ? items.find((item) => item.sessionId === sessionId && !item.archivedAt) : undefined
             const mine = items.find((item) => item.id === current?.id)
             // userOverride 时跳过 sessionFlow 拽回分支；当前画布的服务端更新仍跟随
@@ -734,7 +736,7 @@
           closed = true
           if (timer) clearTimeout(timer)
         }
-      }, [current?.id, dirty, run.status, sessionId])
+      }, [current?.id, dirty, run.runStatus, sessionId])
 
       const lastPlanWorkflowRef = useRef(null)
       useEffect(() => {
@@ -2312,8 +2314,8 @@
             h(Btn, { variant: 'danger', onClick: () => void deleteCurrent(), disabled: busy || !current, 'data-tip': t.deleteFlow }, h(Icon, { name: 'trash', size: 15 })),
             h('span', { className: 'daf-toolbar-sep', 'aria-hidden': 'true' }),
             h(Btn, { onClick: toggleDevPanels, title: t.devPanels, 'data-tip': t.devPanels, 'aria-pressed': String(Boolean(showDevPanels)), className: showDevPanels ? 'daf-btn-dev is-on' : 'daf-btn-dev' }, h(Icon, { name: 'gear', size: 15 })),
-            run.status === 'running' && !paused ? h(Btn, { onClick: () => control('pause'), title: t.pause, 'data-tip': t.pause }, h(Icon, { name: 'pause', size: 15 })) : run.status === 'running' && paused ? h(Btn, { onClick: () => control('resume'), 'data-tip': t.resume }, h(Icon, { name: 'play', size: 15 })) : h(Btn, { variant: 'primary', onClick: startRun, disabled: busy || !current, 'data-tip': t.run }, h(Icon, { name: 'play', size: 15 })),
-            runId && run.status === 'running' ? h(Btn, { variant: 'danger', onClick: () => control('cancel'), 'data-tip': t.cancelRun }, h(Icon, { name: 'cross', size: 15 })) : null,
+            run.runStatus === 'running' && !paused ? h(Btn, { onClick: () => control('pause'), title: t.pause, 'data-tip': t.pause }, h(Icon, { name: 'pause', size: 15 })) : run.runStatus === 'running' && paused ? h(Btn, { onClick: () => control('resume'), 'data-tip': t.resume }, h(Icon, { name: 'play', size: 15 })) : h(Btn, { variant: 'primary', onClick: startRun, disabled: busy || !current, 'data-tip': t.run }, h(Icon, { name: 'play', size: 15 })),
+            runId && run.runStatus === 'running' ? h(Btn, { variant: 'danger', onClick: () => control('cancel'), 'data-tip': t.cancelRun }, h(Icon, { name: 'cross', size: 15 })) : null,
             h(Btn, { onClick: validate, disabled: busy || !current, 'data-tip': t.validate }, h(Icon, { name: 'check', size: 15 })),
             h(Btn, { onClick: () => current && mutate((wf) => autoLayout(wf)), disabled: !current, 'data-tip': t.autoLayout }, h(Icon, { name: 'refresh', size: 15 })),
             h(Btn, { onClick: () => void copyMermaid(), disabled: !current, 'data-tip': t.mermaidCopy }, h(Icon, { name: 'copy', size: 15 })),

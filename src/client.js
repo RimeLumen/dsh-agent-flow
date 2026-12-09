@@ -609,9 +609,6 @@ window.__ModuleLoader__.load({
         checkpoint: null,
         traversals: {},
         lastSeq: 0,
-        // 兼容桥：06-shell CanvasTabTitle 与 08-canvas 的取消按钮仍读 run.status
-        // （Task 7 迁移到 runStatus 后，连同 activeRun 别名一起删）
-        status: 'idle',
       }
     }
 
@@ -619,7 +616,7 @@ window.__ModuleLoader__.load({
 
     /** run 帧事件独占的活字段：轮询快照不碰它们，run 指针变了才整批作废。 */
     function resetRunFields() {
-      return { runId: null, runStatus: 'idle', status: 'idle', cursor: [], nodes: {}, logs: [], checkpoint: null, traversals: {}, lastSeq: 0 }
+      return { runId: null, runStatus: 'idle', cursor: [], nodes: {}, logs: [], checkpoint: null, traversals: {}, lastSeq: 0 }
     }
 
     /** TaskView → taskStore 字段（brief 字段表逐字映射；缺失值给安全缺省，不抛错）。 */
@@ -638,7 +635,6 @@ window.__ModuleLoader__.load({
         runId: view.runRef?.runId ?? null,
         planStatus: view.planRef?.planStatus ?? 'none',
         runStatus,
-        status: runStatus,
       }
     }
 
@@ -677,6 +673,9 @@ window.__ModuleLoader__.load({
 
     // Task 6 轮询中枢（usePlan 单例口径）：同 sessionId 只一条定时器；
     // store 自身即广播通道（useStoreValue 订阅），多组件共享不叠加流量。
+    // W1（Task 7 备案）：pollDelay 声明在 05-engine（分片序 03 < 05）——本文件只在
+    // effect/tick 回调内调用它，函数声明提升到 factory 顶层，运行期调用时早已完成
+    // 初始化，不存在 TDZ 险；这是刻意的跨分片复用，不为它调整分片边界。
     const taskHub = { sessions: new Map() } // sessionId -> { subscribers:Set, timer, failures }
     function useTask(sessionId) {
       const task = useStoreValue(taskStore)
@@ -723,7 +722,6 @@ window.__ModuleLoader__.load({
       const next = { ...state, lastSeq: Math.max(state.lastSeq, frame.seq) }
       switch (frame.type) {
         case 'run.start':
-          next.status = 'running'
           next.runStatus = 'running'
           next.nodes = Object.fromEntries(Object.entries(state.nodes).map(([id, slot]) => [id, { ...slot, status: 'pending', error: null, output: null }]))
           next.checkpoint = null
@@ -783,13 +781,12 @@ window.__ModuleLoader__.load({
           next.logs = pushLog(state.logs, frame.ts, frame.data?.level ?? 'info', frame.data?.message ?? '')
           break
         case 'run.end': {
-          next.status = frame.data?.status ?? 'succeeded'
-          next.runStatus = next.status
+          next.runStatus = frame.data?.status ?? 'succeeded'
           next.cursor = []
           next.checkpoint = null
           next.nodes = Object.fromEntries(Object.entries(state.nodes).map(([id, slot]) => [
             id,
-            slot.status === 'pending' ? { ...slot, status: next.status === 'cancelled' ? 'cancelled' : 'skipped' } : slot,
+            slot.status === 'pending' ? { ...slot, status: next.runStatus === 'cancelled' ? 'cancelled' : 'skipped' } : slot,
           ]))
           break
         }
@@ -831,7 +828,6 @@ window.__ModuleLoader__.load({
               ...acc,
               runId,
               runStatus: snapshot.run.status,
-              status: snapshot.run.status,
               nodes: snapshot.run.nodes ?? {},
               cursor: snapshot.run.cursor ?? [],
             }
@@ -853,7 +849,7 @@ window.__ModuleLoader__.load({
             })
           }
           void start().catch((error) => {
-            taskStore.set((prev) => ({ ...prev, runStatus: 'error', status: 'error', logs: pushLog(prev.logs, Date.now(), 'error', error.message) }))
+            taskStore.set((prev) => ({ ...prev, runStatus: 'error', logs: pushLog(prev.logs, Date.now(), 'error', error.message) }))
           })
         }
         const subscriber = {}
@@ -2556,12 +2552,13 @@ window.__ModuleLoader__.load({
 
     function CanvasTabTitle(props) {
       const ctx = props.ctx
-      const run = useStoreValue(activeRun)
-      const color = run.status === 'running'
+      // Task 7 拆桥：taskStore 单一真源（Task 6 合一桥只剩 taskStore + uiState）
+      const run = useStoreValue(taskStore)
+      const color = run.runStatus === 'running'
         ? 'var(--dsw-alias-brand-primary)'
-        : run.status === 'failed'
+        : run.runStatus === 'failed'
           ? 'var(--dsw-alias-state-error-primary)'
-          : run.status === 'succeeded'
+          : run.runStatus === 'succeeded'
             ? 'var(--dsw-alias-state-success-primary)'
             : 'var(--dsw-alias-label-secondary)'
       return h('span', { className: 'daf-scope', style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
@@ -3630,12 +3627,8 @@ window.__ModuleLoader__.load({
               h('span', { title: item.message }, `${String(item.message).slice(0, 70)}${item.at ? ` · ${new Date(item.at).toLocaleTimeString('zh-CN')}` : ''}`))))))
     }
 
-    // Task 6 合一桥：activeRun/plan 两个 store 已并入 taskStore（03-api 单一真源）。
-    // 06-shell CanvasTabTitle 与 08-canvas 的 run 帧镜像 effect 仍按名引用本标识符
-    // （本任务不改这两个文件）；引用即引用 taskStore 本身，行为与语义不变。
-    // Task 7 画布渲染迁移到 taskStore 后，本行与 taskStore.status 兼容字段一并删除。
-    const activeRun = taskStore
-
+    // Task 7 拆桥：activeRun 别名已删（06-shell/08-canvas 直读 taskStore + runStatus），
+    // taskStore.status 兼容字段同步移除——本文件只剩 taskStore 引用与 uiState 一个自建 store。
     const uiState = createStore({ overlayOpen: false, sessionId: undefined, mount: 'unknown', mountError: null })
 
     function defaultParams(kind) {
@@ -3967,7 +3960,7 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'daf-steps' }, steps.map((node) => h('div', { key: node.id, style: { display: 'flex', flexDirection: 'column', gap: 3 } },
                   h('div', {
                     className: 'daf-step',
-                    'data-status': run.status === 'idle' ? undefined : statusOf(node.id),
+                    'data-status': run.runStatus === 'idle' ? undefined : statusOf(node.id),
                     onClick: () => setSelectedId(node.id),
                   },
                     h('span', null, statusOf(node.id) === 'succeeded' ? '✓' : statusOf(node.id) === 'failed' ? '✕' : statusOf(node.id) === 'running' ? '●' : '○'),
@@ -3986,7 +3979,7 @@ window.__ModuleLoader__.load({
               h('div', { className: 'daf-run-panel' },
                 h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
                   h('strong', null, t.runsTitle),
-                  h('span', { className: 'daf-badge' }, run.status),
+                  h('span', { className: 'daf-badge' }, run.runStatus),
                   run.cursor?.length ? h('span', { className: 'daf-muted' }, run.cursor.join(' → ')) : null,
                   runId ? h('span', { className: 'daf-muted' }, runId) : null),
                 h(Field, { label: `${t.vars} (JSON)` },
@@ -4196,15 +4189,17 @@ window.__ModuleLoader__.load({
       const run = useRunStream(runId)
 
       useEffect(() => {
-        // D3 内容比较：仅当 runId/status/cursor 内容变化才 set——此前每次 effect 运行都传新对象，
+        // D3 内容比较：仅当 runId/runStatus/cursor 内容变化才 set——此前每次 effect 运行都传新对象，
         // useSyncExternalStore 订阅者（CanvasTabTitle 等）被无条件强制重渲染（memo 挡不住 store 驱动），
         // 父级风暴期叠加 store 通知即构成 #301 的第二条通道。
+        // Task 7 拆桥：activeRun 别名已删，本 effect 直接读写的就是 taskStore 单一真源
+        // （run 指针三字段与 useRunStream 同源，比较永不相差 → set 不触发，守护语义不变）。
         const cursorKey = (run.cursor ?? []).join(',')
-        const same = activeRun.get()
-        if (same.runId !== runId || same.status !== run.status || (same.cursor ?? []).join(',') !== cursorKey) {
-          activeRun.set({ runId, status: run.status, cursor: run.cursor })
+        const same = taskStore.get()
+        if (same.runId !== runId || same.runStatus !== run.runStatus || (same.cursor ?? []).join(',') !== cursorKey) {
+          taskStore.set({ runId, runStatus: run.runStatus, cursor: run.cursor })
         }
-      }, [runId, run.status, run.cursor])
+      }, [runId, run.runStatus, run.cursor])
 
       useEffect(() => {
         let closed = false
@@ -4724,7 +4719,7 @@ window.__ModuleLoader__.load({
             failures = 0
             const signature = flowsSignature(items)
             setFlows((prev) => (flowsSignature(prev) === signature ? prev : items))
-            if (dirty || run.status !== 'idle') return
+            if (dirty || run.runStatus !== 'idle') return
             const sessionFlow = sessionId ? items.find((item) => item.sessionId === sessionId && !item.archivedAt) : undefined
             const mine = items.find((item) => item.id === current?.id)
             // userOverride 时跳过 sessionFlow 拽回分支；当前画布的服务端更新仍跟随
@@ -4754,7 +4749,7 @@ window.__ModuleLoader__.load({
           closed = true
           if (timer) clearTimeout(timer)
         }
-      }, [current?.id, dirty, run.status, sessionId])
+      }, [current?.id, dirty, run.runStatus, sessionId])
 
       const lastPlanWorkflowRef = useRef(null)
       useEffect(() => {
@@ -6332,8 +6327,8 @@ window.__ModuleLoader__.load({
             h(Btn, { variant: 'danger', onClick: () => void deleteCurrent(), disabled: busy || !current, 'data-tip': t.deleteFlow }, h(Icon, { name: 'trash', size: 15 })),
             h('span', { className: 'daf-toolbar-sep', 'aria-hidden': 'true' }),
             h(Btn, { onClick: toggleDevPanels, title: t.devPanels, 'data-tip': t.devPanels, 'aria-pressed': String(Boolean(showDevPanels)), className: showDevPanels ? 'daf-btn-dev is-on' : 'daf-btn-dev' }, h(Icon, { name: 'gear', size: 15 })),
-            run.status === 'running' && !paused ? h(Btn, { onClick: () => control('pause'), title: t.pause, 'data-tip': t.pause }, h(Icon, { name: 'pause', size: 15 })) : run.status === 'running' && paused ? h(Btn, { onClick: () => control('resume'), 'data-tip': t.resume }, h(Icon, { name: 'play', size: 15 })) : h(Btn, { variant: 'primary', onClick: startRun, disabled: busy || !current, 'data-tip': t.run }, h(Icon, { name: 'play', size: 15 })),
-            runId && run.status === 'running' ? h(Btn, { variant: 'danger', onClick: () => control('cancel'), 'data-tip': t.cancelRun }, h(Icon, { name: 'cross', size: 15 })) : null,
+            run.runStatus === 'running' && !paused ? h(Btn, { onClick: () => control('pause'), title: t.pause, 'data-tip': t.pause }, h(Icon, { name: 'pause', size: 15 })) : run.runStatus === 'running' && paused ? h(Btn, { onClick: () => control('resume'), 'data-tip': t.resume }, h(Icon, { name: 'play', size: 15 })) : h(Btn, { variant: 'primary', onClick: startRun, disabled: busy || !current, 'data-tip': t.run }, h(Icon, { name: 'play', size: 15 })),
+            runId && run.runStatus === 'running' ? h(Btn, { variant: 'danger', onClick: () => control('cancel'), 'data-tip': t.cancelRun }, h(Icon, { name: 'cross', size: 15 })) : null,
             h(Btn, { onClick: validate, disabled: busy || !current, 'data-tip': t.validate }, h(Icon, { name: 'check', size: 15 })),
             h(Btn, { onClick: () => current && mutate((wf) => autoLayout(wf)), disabled: !current, 'data-tip': t.autoLayout }, h(Icon, { name: 'refresh', size: 15 })),
             h(Btn, { onClick: () => void copyMermaid(), disabled: !current, 'data-tip': t.mermaidCopy }, h(Icon, { name: 'copy', size: 15 })),

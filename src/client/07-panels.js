@@ -757,12 +757,8 @@
               h('span', { title: item.message }, `${String(item.message).slice(0, 70)}${item.at ? ` · ${new Date(item.at).toLocaleTimeString('zh-CN')}` : ''}`))))))
     }
 
-    // Task 6 合一桥：activeRun/plan 两个 store 已并入 taskStore（03-api 单一真源）。
-    // 06-shell CanvasTabTitle 与 08-canvas 的 run 帧镜像 effect 仍按名引用本标识符
-    // （本任务不改这两个文件）；引用即引用 taskStore 本身，行为与语义不变。
-    // Task 7 画布渲染迁移到 taskStore 后，本行与 taskStore.status 兼容字段一并删除。
-    const activeRun = taskStore
-
+    // Task 7 拆桥：activeRun 别名已删（06-shell/08-canvas 直读 taskStore + runStatus），
+    // taskStore.status 兼容字段同步移除——本文件只剩 taskStore 引用与 uiState 一个自建 store。
     const uiState = createStore({ overlayOpen: false, sessionId: undefined, mount: 'unknown', mountError: null })
 
     function defaultParams(kind) {
@@ -1094,7 +1090,7 @@
                 h('div', { className: 'daf-steps' }, steps.map((node) => h('div', { key: node.id, style: { display: 'flex', flexDirection: 'column', gap: 3 } },
                   h('div', {
                     className: 'daf-step',
-                    'data-status': run.status === 'idle' ? undefined : statusOf(node.id),
+                    'data-status': run.runStatus === 'idle' ? undefined : statusOf(node.id),
                     onClick: () => setSelectedId(node.id),
                   },
                     h('span', null, statusOf(node.id) === 'succeeded' ? '✓' : statusOf(node.id) === 'failed' ? '✕' : statusOf(node.id) === 'running' ? '●' : '○'),
@@ -1113,7 +1109,7 @@
               h('div', { className: 'daf-run-panel' },
                 h('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
                   h('strong', null, t.runsTitle),
-                  h('span', { className: 'daf-badge' }, run.status),
+                  h('span', { className: 'daf-badge' }, run.runStatus),
                   run.cursor?.length ? h('span', { className: 'daf-muted' }, run.cursor.join(' → ')) : null,
                   runId ? h('span', { className: 'daf-muted' }, runId) : null),
                 h(Field, { label: `${t.vars} (JSON)` },

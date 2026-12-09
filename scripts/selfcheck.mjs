@@ -633,7 +633,7 @@ function check(section, label, ok, extra) {
   const section = 'loop-guard'
   const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
   check(section, '轮询 deps 不含 updatedAt（断热情重启）', !/\}, \[current\?\.id, current\?\.updatedAt, dirty, run\.status, sessionId\]\)/.test(canvas))
-  check(section, '轮询 deps 为 [current?.id, dirty, run.status, sessionId]', canvas.includes('}, [current?.id, dirty, run.status, sessionId])'))
+  check(section, '轮询 deps 为 [current?.id, dirty, run.runStatus, sessionId]', canvas.includes('}, [current?.id, dirty, run.runStatus, sessionId])'))
   // effect deps 白名单扫描：任何 effect deps 不得含「对象 identity 型」的 updatedAt
   const badDeps = canvas.split(String.fromCharCode(10)).filter((l) => /\}, \[/.test(l) && l.includes('updatedAt'))
   check(section, '无 effect deps 引用 updatedAt', badDeps.length === 0, badDeps.length + ' 处')
@@ -667,7 +667,9 @@ function check(section, label, ok, extra) {
   check(section, 'request 超时抛显式错', dictShard.includes('请求超时（'))
   check(section, 'parseResponse 解析失败显式化（B4）', dictShard.includes('async function parseResponse'))
   check(section, '404 旧宿主路由语义保留', dictShard.includes('staleRoute'))
-  check(section, 'activeRun.set 内容比较（B2）', canvasShard.includes('same.runId !== runId') && canvasShard.includes('same.status !== run.status'))
+  // Task 7 拆桥后：镜像 effect 直读 taskStore，runStatus 为唯一 run 指针字段
+  check(section, 'run 指针内容比较（B2：仅 runId/runStatus/cursor 变化才 set）',
+    canvasShard.includes('same.runId !== runId') && canvasShard.includes('same.runStatus !== run.runStatus'))
   check(section, '全库无 deps 引用裸 updatedAt', badDeps.length === 0, badDeps.length + ' 处')
 }
 
@@ -689,6 +691,7 @@ function check(section, label, ok, extra) {
   const section = 'client-task-merge'
   const apiShard = readFileSync(join(root, 'src', 'client', '03-api.js'), 'utf8')
   const panelsShard = readFileSync(join(root, 'src', 'client', '07-panels.js'), 'utf8')
+  const shell = readFileSync(join(root, 'src', 'client', '06-shell.js'), 'utf8')
   const clientSrc = readFileSync(join(root, 'src', 'client.js'), 'utf8')
   const storeCount = (panelsShard.match(/createStore\(/g) ?? []).length
   const TASK_FIELDS = ['phase', 'revision', 'roundsStarted', 'maxRounds', 'blocked', 'objective', 'runId', 'planStatus', 'runStatus', 'cursor']
@@ -709,8 +712,21 @@ function check(section, label, ok, extra) {
     TASK_FIELDS.join('/'))
   check(section, 'run 帧语义载体未丢（cursor/checkpoint/logs）',
     clientSrc.includes('next.checkpoint = null') && clientSrc.includes('pushLog(state.logs'))
-  check(section, '06-shell/08-canvas 仍可按名引用 activeRun（合一桥未断）',
-    clientSrc.includes('const activeRun = taskStore') && clientSrc.includes('useStoreValue(activeRun)'))
+  // ── Task 7 拆兼容桥（控制器裁决列首项）──
+  // 背景：Task 6 用 07-panels 的 `const activeRun = taskStore` 别名 + taskStore.status
+  // 兼容字段把「06-shell/08-canvas 仍按名引用」当临时桥；Task 7 把两处引用迁到
+  // taskStore/runStatus 后，桥必须真的拆掉——否则「单一真源」只是别名游戏。
+  check(section, '兼容桥已拆：client 无 activeRun 别名（07-panels 已删）',
+    !clientSrc.includes('const activeRun = taskStore'))
+  check(section, '06-shell 直读 taskStore + runStatus（CanvasTabTitle 状态色）',
+    shell.includes('useStoreValue(taskStore)') && shell.includes("run.runStatus === 'running'"))
+  // 三处历史双写点逐一判缺席（节点 slot / toolCalls 的 status 是 run 帧既有语义，
+  // 不在清理范围，故不搞「全文无 status」这种一刀切断言）
+  check(section, 'taskStore 无 status 兼容字段（双写点全清）',
+    !apiShard.includes("status: 'idle'") && !apiShard.includes('status: runStatus')
+    && !apiShard.includes('status: snapshot.run.status') && !apiShard.includes(".status = 'error'"))
+  check(section, 'run 指针唯一字段 runStatus（三处读取方全迁移）',
+    clientSrc.includes('run.runStatus === ') && !/[^.\w]run\.status(?![.\w])/.test(clientSrc))
   // ── 关键语义咬合（Task 6.5 门禁补丁）──
   // 背景：以上 11 条全是「文本在/不在」，抓不到顺序与行为语义。Task 6 评审变异实测：
   // M2b 删去抖三元、M3 spread 顺序回退、M4 删 hub 共享——三者全绿漏防（M3 正是

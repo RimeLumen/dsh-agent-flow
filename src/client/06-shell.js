@@ -12,12 +12,13 @@
 
     function CanvasTabTitle(props) {
       const ctx = props.ctx
-      const run = useStoreValue(activeRun)
-      const color = run.status === 'running'
+      // Task 7 拆桥：taskStore 单一真源（Task 6 合一桥只剩 taskStore + uiState）
+      const run = useStoreValue(taskStore)
+      const color = run.runStatus === 'running'
         ? 'var(--dsw-alias-brand-primary)'
-        : run.status === 'failed'
+        : run.runStatus === 'failed'
           ? 'var(--dsw-alias-state-error-primary)'
-          : run.status === 'succeeded'
+          : run.runStatus === 'succeeded'
             ? 'var(--dsw-alias-state-success-primary)'
             : 'var(--dsw-alias-label-secondary)'
       return h('span', { className: 'daf-scope', style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },

@@ -108,9 +108,6 @@
         checkpoint: null,
         traversals: {},
         lastSeq: 0,
-        // 兼容桥：06-shell CanvasTabTitle 与 08-canvas 的取消按钮仍读 run.status
-        // （Task 7 迁移到 runStatus 后，连同 activeRun 别名一起删）
-        status: 'idle',
       }
     }
 
@@ -118,7 +115,7 @@
 
     /** run 帧事件独占的活字段：轮询快照不碰它们，run 指针变了才整批作废。 */
     function resetRunFields() {
-      return { runId: null, runStatus: 'idle', status: 'idle', cursor: [], nodes: {}, logs: [], checkpoint: null, traversals: {}, lastSeq: 0 }
+      return { runId: null, runStatus: 'idle', cursor: [], nodes: {}, logs: [], checkpoint: null, traversals: {}, lastSeq: 0 }
     }
 
     /** TaskView → taskStore 字段（brief 字段表逐字映射；缺失值给安全缺省，不抛错）。 */
@@ -137,7 +134,6 @@
         runId: view.runRef?.runId ?? null,
         planStatus: view.planRef?.planStatus ?? 'none',
         runStatus,
-        status: runStatus,
       }
     }
 
@@ -176,6 +172,9 @@
 
     // Task 6 轮询中枢（usePlan 单例口径）：同 sessionId 只一条定时器；
     // store 自身即广播通道（useStoreValue 订阅），多组件共享不叠加流量。
+    // W1（Task 7 备案）：pollDelay 声明在 05-engine（分片序 03 < 05）——本文件只在
+    // effect/tick 回调内调用它，函数声明提升到 factory 顶层，运行期调用时早已完成
+    // 初始化，不存在 TDZ 险；这是刻意的跨分片复用，不为它调整分片边界。
     const taskHub = { sessions: new Map() } // sessionId -> { subscribers:Set, timer, failures }
     function useTask(sessionId) {
       const task = useStoreValue(taskStore)
@@ -222,7 +221,6 @@
       const next = { ...state, lastSeq: Math.max(state.lastSeq, frame.seq) }
       switch (frame.type) {
         case 'run.start':
-          next.status = 'running'
           next.runStatus = 'running'
           next.nodes = Object.fromEntries(Object.entries(state.nodes).map(([id, slot]) => [id, { ...slot, status: 'pending', error: null, output: null }]))
           next.checkpoint = null
@@ -282,13 +280,12 @@
           next.logs = pushLog(state.logs, frame.ts, frame.data?.level ?? 'info', frame.data?.message ?? '')
           break
         case 'run.end': {
-          next.status = frame.data?.status ?? 'succeeded'
-          next.runStatus = next.status
+          next.runStatus = frame.data?.status ?? 'succeeded'
           next.cursor = []
           next.checkpoint = null
           next.nodes = Object.fromEntries(Object.entries(state.nodes).map(([id, slot]) => [
             id,
-            slot.status === 'pending' ? { ...slot, status: next.status === 'cancelled' ? 'cancelled' : 'skipped' } : slot,
+            slot.status === 'pending' ? { ...slot, status: next.runStatus === 'cancelled' ? 'cancelled' : 'skipped' } : slot,
           ]))
           break
         }
@@ -330,7 +327,6 @@
               ...acc,
               runId,
               runStatus: snapshot.run.status,
-              status: snapshot.run.status,
               nodes: snapshot.run.nodes ?? {},
               cursor: snapshot.run.cursor ?? [],
             }
@@ -352,7 +348,7 @@
             })
           }
           void start().catch((error) => {
-            taskStore.set((prev) => ({ ...prev, runStatus: 'error', status: 'error', logs: pushLog(prev.logs, Date.now(), 'error', error.message) }))
+            taskStore.set((prev) => ({ ...prev, runStatus: 'error', logs: pushLog(prev.logs, Date.now(), 'error', error.message) }))
           })
         }
         const subscriber = {}
