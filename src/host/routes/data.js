@@ -1,14 +1,14 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
 import { DEFAULT_PREFS, clampPref } from '../store.js'
 import { normalizeProfile } from '../selection.js'
-import { BLOCK_DETAIL_MAX, BLOCK_KIND_MAX, DEFAULT_MAX_ROUNDS, TASK_PHASES } from '../task.js'
+import { BLOCK_DETAIL_MAX, BLOCK_KIND_MAX, DEFAULT_MAX_ROUNDS, HISTORY_WINDOW, TASK_PHASES } from '../task.js'
 import { normalizeWorkflow } from '../flow/model.js'
 import { queryParam, readString, writeJson } from './http.js'
 
 /**
  * 导入快照规范化（Task 5）：每会话一条任务，字段有界；不合格条目返回 null
  * （调用方计入 skippedTasks）。id 不变量 t_<sessionId> 与 task.js createInner
- * 同口径——导入不沿用外来 id；history 取尾部 20 条（滑窗口径，task.js HISTORY_WINDOW）。
+ * 同口径——导入不沿用外来 id；history 取尾部 HISTORY_WINDOW 条（滑窗口径，回引 task.js 写路径同源常量）。
  */
 function normalizeTaskSnapshot(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -42,7 +42,11 @@ function normalizeTaskSnapshot(raw) {
   const history = Array.isArray(raw.history)
     ? raw.history
       .filter((entry) => entry && typeof entry === 'object' && !Array.isArray(entry))
-      .slice(-20)
+      // 导入滑窗回引 task.js 导出的 HISTORY_WINDOW（Task 9.5 WARN-1）：原 `.slice(-20)`
+      // 是硬编码字面量，Task 9 C 组只授权收敛 block 钳制、未越界碰它——写路径滑窗
+      // （task.js:158-159，经 store.js 持久化的同一条 history）改值时不回响导入侧，
+      // 两侧静默漂移。现与 BLOCK_* 两钳制同口径：单一真源常量，值只在一处。
+      .slice(-HISTORY_WINDOW)
       .map((entry) => ({
         revision: Number.isFinite(Number(entry.revision)) ? Math.max(0, Math.floor(Number(entry.revision))) : 0,
         at: typeof entry.at === 'string' ? entry.at.slice(0, 40) : '',

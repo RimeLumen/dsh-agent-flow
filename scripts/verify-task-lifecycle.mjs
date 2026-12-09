@@ -7,6 +7,7 @@
 // 启动守卫 / case15 loopback 全栈冒烟 / case16 /export 与 /import 带 tasks；
 // Task 5.5 评审必修并入 case14：expectedRevision 显式判型（null/'' 不带 CAS）、
 // block kind≤64/detail≤500 钳制、POST /runs 409 文案五相位分流（+未知相位回落）：
+// Task 9.5 并入 case16：导入侧 block kind≤64/detail≤500 与 history 尾部 HISTORY_WINDOW 条的行为同界证据（超长宽容截断，非拒绝）。
 // case1-10 是 createTaskManager 的契约测试；case11/case13 走 scheduler.executeRun
 // 真实路径；case14/case16 走 routes/*.js 的 handler 真实路径。
 // 内存 store stub（{ state: { tasks: [] }, mutate }）自足运行（case1-8）；case9 走
@@ -1175,6 +1176,42 @@ await case_('case16 /export 与 /import 带 tasks', async () => {
   const importedTasks = createTaskManager({ store: target, log: () => {} })
   assert.equal(importedTasks.get('s16').phase, 'complete')
   assert.equal(importedTasks.get('s16').runRef.runId, 'run_16')
+  // Task 9.5 Nit-6 / WARN-1：导入侧钳制从「源码回引」升级「行为同界」——超长 kind/
+  // detail 与 25 条 history 喂进真实 /import handler，断言落盘值就是 task.js 单一真源
+  // 的钳制值。此前 19g E-7 只比 data.js 源码形状（引用/字面量），行为口径空白：改
+  // BLOCK_*_MAX / HISTORY_WINDOW 常量或删导入侧回引，本条随之红（截断值变/回退），
+  // 比任何文本匹配都硬。宽容口径照旧：超长是截断导入，不是拒绝。
+  const { BLOCK_KIND_MAX, BLOCK_DETAIL_MAX, HISTORY_WINDOW } = await import('../src/host/task.js')
+  const clampStore = createPlanStubStore()
+  const clampRoutes = dataRoutes({ store: clampStore, registry: new RunRegistry(), ctx: { get: () => null }, errors: { record: () => {} }, log: () => {} })
+  const clampImported = await callRoute(clampRoutes, 'POST', '/import', {
+    body: {
+      mode: 'merge',
+      data: {
+        tasks: [{
+          sessionId: 's16clamp',
+          objective: '钳制同界',
+          revision: 3,
+          phase: 'blocked',
+          blocked: { kind: 'k'.repeat(80), detail: 'd'.repeat(600), sinceRound: 2, rounds: 1 },
+          history: Array.from({ length: 25 }, (_, i) => ({ revision: i + 1, at: '2026-12-09T00:00:00.000Z', action: 'settleRound', from: 'active', to: 'active' })),
+        }],
+      },
+    },
+  })
+  assert.equal(clampImported.status, 200)
+  assert.equal(clampImported.payload.addedTasks, 1, `超长快照应被宽容导入（截断而非拒绝），实际 ${clampImported.payload.addedTasks}`)
+  const clamped = clampStore.state.tasks[0]
+  assert.equal(clamped.blocked.kind.length, BLOCK_KIND_MAX, `导入 kind 应钳到 ${BLOCK_KIND_MAX}，实际 ${clamped.blocked.kind.length}`)
+  assert.equal(clamped.blocked.detail.length, BLOCK_DETAIL_MAX, `导入 detail 应钳到 ${BLOCK_DETAIL_MAX}，实际 ${clamped.blocked.detail.length}`)
+  // history 尾部保留（滑窗取尾不取头）：期望带窗 min(25, HISTORY_WINDOW)——常量合法
+  // 变更不误红，但删/漂移导入侧 HISTORY_WINDOW 引用（如回退硬编码 20）即红：带窗数与
+  // task.js 写路径不一致，两侧 history 口径静默分叉正是 WARN-1 要堵的形态。
+  const expectWindow = Math.min(25, HISTORY_WINDOW)
+  assert.equal(clamped.history.length, expectWindow, `导入 history 应留尾部 ${expectWindow} 条，实际 ${clamped.history.length}`)
+  assert.equal(clamped.history[clamped.history.length - 1].revision, 25, '保留的应是窗口内最新一条（revision 25）')
+  assert.equal(clamped.history[0].revision, 25 - expectWindow + 1, '最旧一条恰好在窗口左沿（头部入窗的错误取法会红）')
+  assert.equal(clamped.phase, 'blocked', '超长 blocked 不应改变相位（截断而非拒绝）')
 
   // replace：先清后建——旧任务被清掉，导入快照重建
   const stale = createPlanStubStore()

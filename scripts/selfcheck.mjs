@@ -38,6 +38,27 @@ function check(section, label, ok, extra) {
   results.push({ section, label, ok, extra })
   if (!ok) console.log(`  FAIL  [${section}] ${label}${extra ? ' — ' + extra : ''}`)
 }
+// 从单文件/拼接产物里按括号计数抽「声明 + 初始化体」（Task 9.5 提为模块级：
+// runtime-smoke 与 task-lifecycle 两段共用）：先定位 marker，再从其后第一个 { 或 [
+// （初始化体开口）起只数这一种括号到归零。数组常量（TASK_ACTION_MATRIX = [）与
+// 对象/函数体走同一条路；抽取失败抛错，由调用方转成红（不静默跳过）。
+function extractDecl(src, marker) {
+  const at = src.indexOf(marker)
+  if (at < 0) throw new Error('抽取失败：找不到声明 ' + marker)
+  const openAt = src.slice(at).search(/[{[]/)
+  if (openAt < 0) throw new Error('抽取失败：' + marker + ' 无初始化体')
+  const opener = src[at + openAt]
+  const closer = opener === '{' ? '}' : ']'
+  let depth = 0
+  for (let i = at + openAt; i < src.length; i++) {
+    if (src[i] === opener) depth += 1
+    else if (src[i] === closer) {
+      depth -= 1
+      if (depth === 0) return src.slice(at, i + 1)
+    }
+  }
+  throw new Error('抽取失败：' + marker + ' 括号不闭合')
+}
 
 // ── 1. 提示词 → 画布（拆解 + 自动连线 + 主干）──
 {
@@ -942,25 +963,8 @@ function check(section, label, ok, extra) {
 {
   const section = 'runtime-smoke'
   const built = readFileSync(join(root, 'src', 'client.js'), 'utf8')
-  // 抽「声明 + 初始化体」：从 marker 起找第一个 { 或 [（初始化体开口），只数这一种括号到归零。
-  // 数组常量（TASK_ACTION_MATRIX = [）与对象/函数体走同一条路。
-  const extractDecl = (src, marker) => {
-    const at = src.indexOf(marker)
-    if (at < 0) throw new Error('抽取失败：找不到声明 ' + marker)
-    const openAt = src.slice(at).search(/[{[]/)
-    if (openAt < 0) throw new Error('抽取失败：' + marker + ' 无初始化体')
-    const opener = src[at + openAt]
-    const closer = opener === '{' ? '}' : ']'
-    let depth = 0
-    for (let i = at + openAt; i < src.length; i++) {
-      if (src[i] === opener) depth += 1
-      else if (src[i] === closer) {
-        depth -= 1
-        if (depth === 0) return src.slice(at, i + 1)
-      }
-    }
-    throw new Error('抽取失败：' + marker + ' 括号不闭合')
-  }
+  // 抽「声明 + 初始化体」用模块级 extractDecl（runtime-smoke / task-lifecycle 共用：
+  // Task 9.5 Low-2 起 19g 也从拼接产物抽真函数实跑，不再复制一份抽取器）。
   // 依赖最小集：taskPhaseMeta → TASK_PHASE_TONE/TASK_PHASE_LABEL_KEY/t；
   // taskActionsFor → TASK_ACTION_MATRIX/TASK_ACTION_LABEL_KEY/t；
   // emptyTaskState/nodeStatusOf/edgeStateOf/taskBlockKindLabel 零外部依赖（纯函数）。
@@ -1382,7 +1386,9 @@ function check(section, label, ok, extra) {
   const dataSrc = readFileSync(join(root, 'src', 'host', 'routes', 'data.js'), 'utf8')
   const flowToolsSrc = readFileSync(join(root, 'src', 'host', 'flow-tools.js'), 'utf8')
   const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
-  const apiShard = readFileSync(join(root, 'src', 'client', '03-api.js'), 'utf8')
+  // 拼接产物（= 出货的 src/client.js；shards-gate 段已证分片拼接与它等价）——E-10 从
+  // 这里抽 taskViewToState 真函数实跑（Task 9.5 Low-2：子串存在性零观测力）。
+  const clientProduct = readFileSync(join(root, 'src', 'client.js'), 'utf8')
   const taskRouteMod = await import(new URL('file://' + join(hostDir, 'routes', 'task.js').replace(/\\/g, '/')))
   const PHASES = [...taskManager.TASK_PHASES]
   const MANUAL = ['pause', 'resume', 'block', 'complete', 'clear']
@@ -1412,7 +1418,12 @@ function check(section, label, ok, extra) {
     if (!hostSets.has(row.trigger)) continue
     for (const from of (row.from === '*' ? PHASES : [row.from])) hostSets.get(row.trigger).add(from)
   }
-  const clientSets = new Map([...canvas.matchAll(/\{\s*action: '(\w+)',\s*from: \[([^\]]*)\],?\s*\}/g)]
+  // 客户端矩阵抽取（Task 9.5 Nit-4）：正则锁的是**源码形状**（单行对象字面量 + 单行
+  // from 数组）——把它挪成多行、加注释或换键序都会误红。等价重构时同步更新本正则，
+  // 不得删断言了事（A-7 同款纪律）。行数断言（clientRows.length === 5，见下方判据）
+  // 防同 action 重复行：Map 按 action 键后者遮盖前者，只比集合相等照不过重复行漂移。
+  const clientRows = [...canvas.matchAll(/\{\s*action: '(\w+)',\s*from: \[([^\]]*)\],?\s*\}/g)]
+  const clientSets = new Map(clientRows
     .map((m) => {
       const froms = m[2].split(',').map((s) => s.trim().replace(/'/g, '')).filter((s) => s !== '')
       // 'from[0] === "*"' 行（clear）对六相位全生效——与 render-task 段同口径展开。
@@ -1421,7 +1432,7 @@ function check(section, label, ok, extra) {
   const sameSet = (a, b) => Boolean(a) && Boolean(b) && a.size === b.size && [...a].every((p) => b.has(p))
   const clientDrift = MANUAL.filter((action) => !sameSet(clientSets.get(action), hostSets.get(action)))
   check(section, '客户端矩阵 = host TASK_TRANSITIONS 实算（五动作逐集合，徽章菜单同源）',
-    clientDrift.length === 0 && clientSets.size === 5,
+    clientDrift.length === 0 && clientSets.size === 5 && clientRows.length === clientSets.size,
     clientDrift.length ? '漂移: ' + clientDrift.join(',') : MANUAL.map((a) => a + '[' + [...hostSets.get(a)].join(',') + ']').join(' '))
   const routeSame = JSON.stringify([...taskRouteMod.TASK_ACTIONS]) === JSON.stringify(MANUAL)
   const toolSame = flowToolsSrc.includes("import { TASK_ACTIONS } from './routes/task.js'")
@@ -1433,15 +1444,22 @@ function check(section, label, ok, extra) {
   // ── ③ 行为锚：canTransition（状态机唯一合法性入口）与矩阵实算逐格一致（30 格） ──
   const ACTION_TO = { pause: 'paused', resume: 'active', block: 'blocked', complete: 'complete', clear: 'disarmed' }
   const behaviorDrift = []
+  // 格数见证（Task 9.5 Low-1）：原判据只有 behaviorDrift.length === 0——把整段双循环
+  // 注掉仍 340/0 全绿（空数组天然「无漂移」），标签却写「30 格全对齐」，是装饰断言的
+  // 典型形态。循环内累加 cells，判据追加 cells === PHASES.length * MANUAL.length
+  // （当前 6×5=30），把「30 格」变成可执行口径：循环少跑一圈即红。
+  let cells = 0
   for (const phase of PHASES) {
     for (const action of MANUAL) {
+      cells += 1
       const expected = hostSets.get(action).has(phase)
       const actual = taskManager.canTransition(phase, ACTION_TO[action], action)
       if (expected !== actual) behaviorDrift.push(`${phase}->${action} 实算=${expected} 实际=${actual}`)
     }
   }
   check(section, 'canTransition 逐格 = 矩阵实算（30 格全对齐，状态机不持内联判断）',
-    behaviorDrift.length === 0, behaviorDrift.join(' | ') || '30/30 格一致')
+    behaviorDrift.length === 0 && cells === PHASES.length * MANUAL.length,
+    behaviorDrift.join(' | ') || `${cells}/${PHASES.length * MANUAL.length} 格一致`)
 
   // ── ④ 行为锚：revision 严格 +1（受理）／被拒不动盘（相位、CAS、无因阻塞） ──
   const mgr = newMgr()
@@ -1475,33 +1493,50 @@ function check(section, label, ok, extra) {
     rejectsStable,
     `cas=${rejectPhase.error} noReason=${rejectNoReason.error} terminal=${rejectTerminal.error} 当前 revision=${mgr.get('s-tl').revision}`)
 
-  // ── ⑤ history 窗口 20 + 导入侧同界：滑窗数与 block 钳制都引用单一真源 ──
+  // ── ⑤ history 窗口 20 + 导入侧同界：滑窗口数与 block 钳制都引用单一真源 ──
   const mgr2 = newMgr()
   await mgr2.create('s-tl2', { objective: '滑窗' })
   await mgr2.publish('s-tl2', { objective: '滑窗' })
   for (let i = 0; i < 24; i += 1) await mgr2.settleRound('s-tl2', { outcome: 'skipped' })
   const hist = mgr2.get('s-tl2').history
   const windowMatches = taskManager.HISTORY_WINDOW === 20
-  const dataWindow = dataSrc.match(/\.slice\(-(\d+)\)/)
-  const dataSameWindow = Boolean(dataWindow) && Number(dataWindow[1]) === taskManager.HISTORY_WINDOW
+  // 导入滑窗（Task 9.5 WARN-1 + Nit-5）：data.js 原持 `.slice(-20)` 字面量，本段用
+  // 全文第一处 `/\.slice\(-(\d+)\)/` 数字匹配见证——若将来在 normalizeTaskSnapshot
+  // 之前新增一处巧合的 `.slice(-20)`，第一处抽取值会把漂移的真值盖住（假绿）。现
+  // data.js 改为回引 HISTORY_WINDOW（与 task.js:158-159 写路径、store.js 持久化的
+  // 同一条 history 同界），数字字面量与「挑错处」问题一并消解；见证同步改判**引用
+  // 形状且限定在导入 history 规范化函数体内**——函数体收口用 marker + 其後首个
+  // 行首 `}`（normalizeTaskSnapshot 内无行首右花括号，收口即函数尾）。函数被等价
+  // 重构（改名/拆出）时本断言会误红——重构时同步更新 marker，勿删断言了事（A-7 同款）。
+  const snapAt = dataSrc.indexOf('function normalizeTaskSnapshot(')
+  const snapEnd = snapAt < 0 ? -1 : dataSrc.indexOf('\n}', snapAt)
+  const dataWindowRef = snapAt >= 0 && snapEnd > snapAt
+    && dataSrc.slice(snapAt, snapEnd).includes('.slice(-HISTORY_WINDOW)')
+  const dataSameWindow = dataWindowRef
   const clampsSame = dataSrc.includes('kind: raw.blocked.kind.trim().slice(0, BLOCK_KIND_MAX)')
     && dataSrc.includes('detail: raw.blocked.detail.trim().slice(0, BLOCK_DETAIL_MAX)')
     && taskManager.BLOCK_KIND_MAX === 64 && taskManager.BLOCK_DETAIL_MAX === 500
   check(section, 'history 滑窗口 20：25 次 mutate 后恰留 20 条（最旧出窗，revision 6..25）',
     windowMatches && hist.length === 20 && hist[0].revision === 6 && hist[hist.length - 1].revision === 25,
     ` HISTORY_WINDOW=${taskManager.HISTORY_WINDOW} 实留=${hist.length} 首条 revision=${hist[0]?.revision} 末条=${hist[hist.length - 1]?.revision}`)
-  check(section, '导入侧同界：data.js slice(-20)=HISTORY_WINDOW、block 钳制引用 BLOCK_KIND_MAX/BLOCK_DETAIL_MAX',
+  check(section, '导入侧同界：data.js 回引 HISTORY_WINDOW（函数体内 slice(-HISTORY_WINDOW)）、block 钳制引用 BLOCK_KIND_MAX/BLOCK_DETAIL_MAX',
     dataSameWindow && clampsSame,
-    `导入滑窗=${dataWindow ? dataWindow[1] : '未找到'} 钳制同源=${clampsSame}`)
+    `导入滑窗引用=${dataWindowRef} 钳制同源=${clampsSame}`)
 
-  // ── ⑥ stores 合一：state.tasks 写点只剩三方（owner TaskManager / 持久化 store.js / 导入 data.js） ──
+  // ── ⑥ stores 合一：state.tasks 提及点只剩三方（owner TaskManager / 持久化 store.js /
+  // 导入 data.js） ──
+  // Task 9.5 Nit-3：原标签「写点」不实——本断言是 includes('state.tasks') 子串**提及**
+  // 扫描，注释里提一句也算数。扫描形状有意不改：真正的写点判定要解析赋值/AST 形状，
+  // brittle 且会把合法读（get/filter）误判。本断言的诚实口径是**粗粒度漂移警报**：
+  // 第四方文件开始碰 state.tasks 即红（哪怕只是注释提及），配 case9 真 Store 轨 +
+  // 架构评审担「无第二写入方」的证明，不假装一条 includes 能证明写归属。
   const walkJs = (dir) => readdirSync(dir, { withFileTypes: true })
     .flatMap((entry) => (entry.isDirectory() ? walkJs(join(dir, entry.name)) : [join(dir, entry.name)]))
     .filter((file) => file.endsWith('.js'))
   const touching = walkJs(join(root, 'src', 'host'))
     .filter((file) => readFileSync(file, 'utf8').includes('state.tasks'))
     .map((file) => file.slice(root.length + 1).replace(/\\/g, '/'))
-  check(section, 'state.tasks 写点三方且仅三方（TaskManager 唯一 owner；无第二写入方）',
+  check(section, 'state.tasks 提及点三方且仅三方（TaskManager 唯一 owner 候选；第四方触碰即红）',
     touching.length === 3 && touching.includes('src/host/task.js')
       && touching.includes('src/host/store.js') && touching.includes('src/host/routes/data.js'),
     touching.sort().join(','))
@@ -1519,12 +1554,36 @@ function check(section, label, ok, extra) {
   const liveView = mgr.get('s-tl')
   const EXCERPT = ['phase', 'revision', 'roundsStarted', 'maxRounds', 'blocked', 'objective']
   const fieldsInView = EXCERPT.every((field) => field in liveView)
-  const fieldsInStore = EXCERPT.every((field) => apiShard.includes(field + ':'))
+  // Low-2 重写（Task 9.5）：原文 `EXCERPT.every((field) => apiShard.includes(field + ':'))`
+  // 是子串存在性——03-api.js 注释里写一个 'phase:' 也算过，对本分支零贡献（评审实测
+  // M19：把该式改 true 仍全绿）。改为行为口径：从拼接产物抽真函数 taskViewToState
+  // 实跑（复用 runtime-smoke 的 extractDecl），把上一段取到的 host 真源 TaskView
+  // （mgr.get('s-tl')）喂进去，断言六键全部落进 state 且逐字回显视图值（删任一映射行
+  // →缺键/值不符即红）；另抽 TASK_VIEW_FIELDS 键表，断言六摘录字段都在去抖键表内
+  // （漏进键表→轮询去抖漏刷新，也是真缺陷）。抽取/装配失败不跳过、直接红。
+  let mapTaskView = null
+  let viewFieldsTable = null
+  let mapError = ''
+  try {
+    const parts = [
+      extractDecl(clientProduct, 'function emptyTaskState('),
+      extractDecl(clientProduct, 'function taskViewToState('),
+    ]
+    mapTaskView = new Function(parts.join(String.fromCharCode(10)) + String.fromCharCode(10) + 'return taskViewToState')()
+    viewFieldsTable = new Function(extractDecl(clientProduct, 'const TASK_VIEW_FIELDS =') + '; return TASK_VIEW_FIELDS')()
+  } catch (problem) {
+    mapError = String(problem?.message ?? problem)
+  }
+  const mappedState = mapTaskView ? mapTaskView(liveView, {}) : null
+  const fieldsInStore = mapTaskView !== null && Array.isArray(viewFieldsTable) && mappedState !== null
+    && EXCERPT.every((field) => viewFieldsTable.includes(field))
+    && EXCERPT.every((field) => field in mappedState)
+    && EXCERPT.every((field) => JSON.stringify(mappedState[field] ?? null) === JSON.stringify(liveView[field] ?? null))
   check(section, 'phase 渲染键 = host TASK_PHASES + none（TASK_PHASE_TONE 七键同源）',
     phaseKeysSame, toneKeys.join(',') || 'TASK_PHASE_TONE 未找到')
-  check(section, 'flow_status 六摘录字段 ∈ 真源 TaskView 且 ∈ 客户端 taskStore 字段表（工具面与存储不漂移）',
+  check(section, 'flow_status 六摘录字段 ∈ 真源 TaskView 且 taskViewToState 真映射落进 taskStore 键态（工具面与存储不漂移）',
     fieldsInView && fieldsInStore,
-    `视图内=${fieldsInView} taskStore 内=${fieldsInStore}`)
+    `视图内=${fieldsInView} 映射实跑=${mapTaskView !== null} 键表=${viewFieldsTable ? viewFieldsTable.length + ' 项' : '抽取失败'} ${mapError}`)
 }
 
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
