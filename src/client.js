@@ -1834,7 +1834,7 @@ window.__ModuleLoader__.load({
     function nodeStatusOf(nodeStatusMap, run, id) {
       return (nodeStatusMap ?? {})[id]
         ?? run?.nodes?.[id]?.status
-        ?? (run?.runStatus === 'idle' ? 'idle' : run?.runStatus === 'running' ? 'running' : run?.runStatus ? 'pending' : 'idle') // Task 7.5：同口径改读 runStatus；runStatus 缺失/无 run（手画新画布、两轮之间）必须回落 idle，不能落 pending（否则全画布节点淡影+虚边框的用户可见回归）
+        ?? (run?.runStatus === 'idle' ? 'idle' : run?.runStatus ? 'pending' : 'idle') // Task 7.5b：末级回落回三级（Task 7.5 四级化里的 running 级是错误行为变更）——runStatus==='idle'→idle；runStatus 存在（running/终态）→pending（run 已开始但节点未 enter=未轮到，末级落 pending 是 Round4 以来一贯语义：run.nodes 无条目 + flow_progress 稀疏）；runStatus 缺失/无 run（手画新画布、两轮之间）→idle，不能落 pending（否则全画布节点淡影+虚边框的用户可见回归）。刻意不设 running 级：未轮到节点会挂旋转品牌环，正是 04-css.js:493 拒绝的「整片边框都在闪」，且是假信号
     }
     function edgeStateOf(nodeStatusMap, run, edge) {
       if (run?.runStatus === 'idle' && !Object.keys(nodeStatusMap ?? {}).length) return 'idle'

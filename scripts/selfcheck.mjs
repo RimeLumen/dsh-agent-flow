@@ -1015,9 +1015,9 @@ function check(section, label, ok, extra) {
       const got = a.nodeStatusOf({}, { runStatus: undefined }, 'n1')
       return [got === 'idle', got]
     }],
-    ['nodeStatusOf 活性路径：runStatus running → running', (a) => {
+    ['nodeStatusOf 跑批中未 enter 节点回落 pending（未轮到=既定虚边框语义）', (a) => {
       const got = a.nodeStatusOf({}, { runStatus: 'running' }, 'n1')
-      return [got === 'running', got]
+      return [got === 'pending', got]
     }],
     ['nodeStatusOf 优先级：稀疏表 > run.nodes > runStatus 末级回落', (a) => {
       const sparse = a.nodeStatusOf({ n1: 'succeeded' }, a.emptyTaskState(), 'n1')
