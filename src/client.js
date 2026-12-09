@@ -217,6 +217,55 @@ window.__ModuleLoader__.load({
         hostVersion: '宿主半版本',
         restartHint: '宿主半还是旧代码（flow_plan 未登记）：请重启 DSH（浏览器端刷新页面即可，宿主端需要重启进程）后再用计划先行。',
         errorsUnavailable: '错误接口不可用：同样需要重启宿主端。',
+        // ── Task 7 画布渲染（design §6）：阶段条 / 阻塞横幅 / 完成总结 / 暂停冻结 / 轮次圆点 / 徽章菜单 ──
+        taskPhaseNone: '无任务',
+        taskPhaseArmed: '已就绪',
+        taskPhaseActive: '进行中',
+        taskPhasePaused: '已暂停',
+        taskPhaseBlocked: '已阻塞',
+        taskPhaseComplete: '已完成',
+        taskPhaseDisarmed: '已解除',
+        taskRoundLabel: '第',
+        taskRoundUnit: '轮',
+        taskRoundNew: '本轮新计划',
+        taskKindRunFailed: '运行失败',
+        taskKindAwaitTimeout: '确认超时',
+        taskKindNodeError: '节点重复失败',
+        taskKindMaxRounds: '轮次触顶',
+        taskKindUserStop: '人工停止',
+        taskKindOther: '其他原因',
+        taskBlockedTitle: '任务已阻塞',
+        taskBlockedKind: '类型',
+        taskBlockedSince: '自第',
+        taskBlockedRounds: '已持续',
+        taskBlockedRoundsUnit: '轮',
+        taskBlockedClear: '解除',
+        taskBlockedClearConfirm: '解除后任务不再自动续跑（记录保留、不删除）。确定解除？',
+        taskCompleteTitle: '任务完成',
+        taskPausedBadge: '已暂停',
+        taskPausedNote: '运行显示已冻结在最后状态，resume 后继续。',
+        taskPausedFreeze: '已冻结',
+        taskActionPause: '暂停任务',
+        taskActionResume: '继续任务',
+        taskActionBlock: '标记阻塞…',
+        taskActionComplete: '标记完成',
+        taskActionClear: '解除任务',
+        taskMenuTitle: '任务操作',
+        taskMenuHint: '点阶段徽章打开任务操作菜单（只列当前相位合法的操作）',
+        taskBlockPromptTitle: '标记阻塞',
+        taskBlockPromptKind: '类型',
+        taskBlockPromptDetail: '阻塞原因（必填）',
+        taskBlockPromptHint: '写清具体条件：哪个节点、什么错误、持续了多久——不允许无因阻塞。',
+        taskBlockPromptSubmit: '标记阻塞',
+        taskBlockRejected: '阻塞必须带原因，已取消',
+        taskRunHintArmed: '任务尚未发布计划：先 publish 才能运行',
+        taskRunHintPaused: '任务已暂停：resume 后才能运行',
+        taskRunHintBlocked: '任务已阻塞：先解除或 resume 才能运行',
+        taskRunHintComplete: '任务已完成，无需再运行',
+        taskRunHintDisarmed: '任务已解除：publish 重新发起后才能运行',
+        taskActionDone: '任务操作已生效',
+        taskActionFailed: '任务操作失败',
+        taskRevisionConflict: '任务状态已变化（revision 冲突）：已刷新，请重试',
       },
       en: {
         injectorTitle: 'Context injector',
@@ -423,6 +472,55 @@ window.__ModuleLoader__.load({
         hostVersion: 'Host half version',
         restartHint: 'The host half is still the old code (flow_plan is not registered). Restart DSH (a page refresh only reloads the browser half) before using plan-first.',
         errorsUnavailable: 'The error endpoints are unavailable for the same reason — restart the host.',
+        // ── Task 7 canvas rendering (design §6): phase bar / banners / rounds / badge menu ──
+        taskPhaseNone: 'No task',
+        taskPhaseArmed: 'Armed',
+        taskPhaseActive: 'Active',
+        taskPhasePaused: 'Paused',
+        taskPhaseBlocked: 'Blocked',
+        taskPhaseComplete: 'Complete',
+        taskPhaseDisarmed: 'Disarmed',
+        taskRoundLabel: 'Round',
+        taskRoundUnit: '',
+        taskRoundNew: 'New this round',
+        taskKindRunFailed: 'Run failed',
+        taskKindAwaitTimeout: 'Confirmation timeout',
+        taskKindNodeError: 'Repeated node failure',
+        taskKindMaxRounds: 'Round limit reached',
+        taskKindUserStop: 'Manual stop',
+        taskKindOther: 'Other reason',
+        taskBlockedTitle: 'Task blocked',
+        taskBlockedKind: 'Kind',
+        taskBlockedSince: 'Since round',
+        taskBlockedRounds: 'for',
+        taskBlockedRoundsUnit: 'rounds',
+        taskBlockedClear: 'Clear',
+        taskBlockedClearConfirm: 'Disarming keeps the record but stops automatic continuation. Disarm now?',
+        taskCompleteTitle: 'Task complete',
+        taskPausedBadge: 'Paused',
+        taskPausedNote: 'The run display is frozen at its last state; resume to continue.',
+        taskPausedFreeze: 'Frozen',
+        taskActionPause: 'Pause task',
+        taskActionResume: 'Resume task',
+        taskActionBlock: 'Mark blocked…',
+        taskActionComplete: 'Mark complete',
+        taskActionClear: 'Disarm task',
+        taskMenuTitle: 'Task actions',
+        taskMenuHint: 'Click the phase badge for task actions (only legal ones are listed)',
+        taskBlockPromptTitle: 'Mark blocked',
+        taskBlockPromptKind: 'Kind',
+        taskBlockPromptDetail: 'Blocking reason (required)',
+        taskBlockPromptHint: 'State the concrete condition: which node, which error, how long — blocking without a reason is rejected.',
+        taskBlockPromptSubmit: 'Mark blocked',
+        taskBlockRejected: 'Blocking requires a reason; cancelled',
+        taskRunHintArmed: 'No published plan yet: publish before running',
+        taskRunHintPaused: 'Task is paused: resume before running',
+        taskRunHintBlocked: 'Task is blocked: clear or resume before running',
+        taskRunHintComplete: 'Task is complete; no run needed',
+        taskRunHintDisarmed: 'Task is disarmed: publish again before running',
+        taskActionDone: 'Task action applied',
+        taskActionFailed: 'Task action failed',
+        taskRevisionConflict: 'Task state changed (revision conflict): refreshed, please retry',
       },
     }
 
@@ -4121,6 +4219,10 @@ window.__ModuleLoader__.load({
       const [composeOpen, setComposeOpen] = useState(false)
       const [composeText, setComposeText] = useState('')
       const [composeWarnings, setComposeWarnings] = useState([])
+      // Task 7 任务渲染态：徽章菜单开关 + block 原因输入（都不进 store——纯 UI 态）
+      const [taskMenuOpen, setTaskMenuOpen] = useState(false)
+      const [taskBlockOpen, setTaskBlockOpen] = useState(false)
+      const [taskBlockDraft, setTaskBlockDraft] = useState('')
 
       // 反向组合：把当前画布交给宿主序列化成提示词，再展示出来。
       const composeToPrompt = async () => {
@@ -4178,6 +4280,29 @@ window.__ModuleLoader__.load({
       const [selectionBox, setSelectionBox] = useState(null)
       const [multiSelectIds, setMultiSelectIds] = useState(() => new Set())
       const plan = usePlan(sessionId)
+      // Task 7：任务相位单一真源（与 07-panels 注入器共用 taskStore，轮询中枢同源；
+      // 头部阶段条 / 阻塞横幅 / 相位菜单只读本 store，不再自建轮询与镜像）。
+      const task = useTask(sessionId)
+      // taskPhase 与轮次圆点集合必须声明在 nodesView 之前——nodesView 是渲染期内联
+      // 求值的 IIFE（非惰性），后声明就是 TDZ ReferenceError（同 edge-interact 守护的
+      // 「惰性视图依赖声明顺序」事故类；node --check 抓不到）。
+      const taskPhase = typeof task.phase === 'string' ? task.phase : 'none'
+      // 轮次可视化（design §6）：publish 新追加的 sub 泳道节点带「本轮新计划」小圆点。
+      // 口径说明（brief 许可二选一，取后者 + 泳道元数据约束）：
+      // 宿主 taskView.history 不带节点清单，且普通 publish 每轮重建整张画布（无「追加」
+      // 概念），因此不可用 roundsStarted 差推「本轮新增」；而 publishIntoLane 每轮
+      // 替换 sub 泳道内容——「sub 泳道节点」恰是「publish 新追加的那一批」。
+      // 无全表扫描：只遍历 lanes 元数据（≤4 条泳道 × 500 个 id 的有界数组）。
+      const taskRoundDotIds = useMemo(() => {
+        if (taskPhase === 'none' || taskPhase === 'disarmed') return new Set()
+        const lanes = Array.isArray(current?.lanes) ? current.lanes : []
+        const ids = new Set()
+        for (const lane of lanes) {
+          if (!lane || lane.id !== 'sub' || !Array.isArray(lane.nodeIds)) continue
+          for (const id of lane.nodeIds) ids.add(id)
+        }
+        return ids
+      }, [current?.lanes, taskPhase])
       const surfaceRef = useRef(null)
       const surfaceInnerRef = useRef(null)
       const lastConnectRef = useRef(0)
@@ -6053,6 +6178,18 @@ window.__ModuleLoader__.load({
           })),
           h('div', { className: 'daf-node-head' },
             h('span', { className: 'daf-node-tick' }, status === 'succeeded' ? '✓' : status === 'failed' ? '✕' : status === 'running' ? '●' : ''),
+            // Task 7 轮次可视化（design §6）：publish 新追加的 sub 泳道节点带「本轮新计划」小圆点
+            taskRoundDotIds.has(node.id)
+              ? h('span', {
+                  className: 'daf-node-round-dot',
+                  title: t.taskRoundNew,
+                  'aria-label': t.taskRoundNew,
+                  style: {
+                    width: 6, height: 6, borderRadius: '50%', flex: 'none',
+                    background: 'var(--dsw-alias-brand-primary)', display: 'inline-block',
+                  },
+                })
+              : null,
             h('span', {
               className: 'daf-node-title',
               title: node.title,
@@ -6315,6 +6452,137 @@ window.__ModuleLoader__.load({
         return rows
       })()
 
+      // ── Task 7 画布渲染（design §6 逐条落地）──────────────────────────────────────
+      // 相位 → 徽章元数据：七值矩阵（Task 6 评审要求的 none 空值态 = 中性色 + 「无任务」）。
+      // phase 色逐字对齐 design §6：armed 灰 / active 品牌色 / paused 黄 / blocked 红 /
+      // complete 绿 / disarmed 灰 / none 中性。
+      const TASK_PHASE_TONE = {
+        armed: 'var(--dsw-alias-label-secondary)',
+        active: 'var(--dsw-alias-brand-primary)',
+        paused: 'var(--dsw-alias-state-warn-primary)',
+        blocked: 'var(--dsw-alias-state-error-primary)',
+        complete: 'var(--dsw-alias-state-success-primary)',
+        disarmed: 'var(--dsw-alias-label-secondary)',
+        none: 'var(--dsw-alias-border-l1)',
+      }
+      const TASK_PHASE_LABEL_KEY = {
+        armed: 'taskPhaseArmed',
+        active: 'taskPhaseActive',
+        paused: 'taskPhasePaused',
+        blocked: 'taskPhaseBlocked',
+        complete: 'taskPhaseComplete',
+        disarmed: 'taskPhaseDisarmed',
+        none: 'taskPhaseNone',
+      }
+      const taskPhaseMeta = (phase) => {
+        const key = Object.prototype.hasOwnProperty.call(TASK_PHASE_TONE, phase) ? phase : 'none'
+        return { phase: key, tone: TASK_PHASE_TONE[key], label: t[TASK_PHASE_LABEL_KEY[key]] }
+      }
+      // 徽章菜单合法矩阵（host TASK_TRANSITIONS 的客户端副本；host 不导出矩阵给 client）。
+      // 逐行对齐 design §4 / src/host/task.js 的显式动作面：pause 仅 active；resume 仅
+      // paused；complete 仅 active；block 限 active/paused；clear 任意相位（留档不删）。
+      // selfcheck 的矩阵一致性断言按这五行与 host 表逐行核对（行数/触发词/来源相位）。
+      const TASK_ACTION_MATRIX = [
+        { action: 'pause', from: ['active'] },
+        { action: 'resume', from: ['paused'] },
+        { action: 'block', from: ['active', 'paused'] },
+        { action: 'complete', from: ['active'] },
+        { action: 'clear', from: ['*'] },
+      ]
+      const TASK_ACTION_LABEL_KEY = {
+        pause: 'taskActionPause',
+        resume: 'taskActionResume',
+        block: 'taskActionBlock',
+        complete: 'taskActionComplete',
+        clear: 'taskActionClear',
+      }
+      /** 当前相位合法的动作列表（非法迁移不显示，而非点了报错——design §6 徽章菜单）。
+       *  none（无任务）不列任何动作：没有任务可操作，POST 也只会回 NO_TASK。 */
+      const taskActionsFor = (phase) => {
+        if (phase === 'none') return []
+        return TASK_ACTION_MATRIX
+          .filter((row) => row.from[0] === '*' || row.from.includes(phase))
+          .map((row) => ({ action: row.action, label: t[TASK_ACTION_LABEL_KEY[row.action]] }))
+      }
+
+      const taskMeta = taskPhaseMeta(taskPhase)
+      const taskMenuItems = taskActionsFor(taskPhase)
+      const taskRounds = Number(task.roundsStarted) || 0
+      const taskMaxRounds = Number(task.maxRounds) || 0
+      const taskRoundText = taskMaxRounds > 0
+        ? `${t.taskRoundLabel} ${taskRounds}/${taskMaxRounds} ${t.taskRoundUnit}`
+        : `${t.taskRoundLabel} ${taskRounds} ${t.taskRoundUnit}`
+      const taskBlockKindLabel = (blocked) => {
+        const kind = typeof blocked?.kind === 'string' ? blocked.kind : ''
+        if (kind === 'run-failed') return t.taskKindRunFailed
+        if (kind === 'await-timeout') return t.taskKindAwaitTimeout
+        if (kind === 'node-error') return t.taskKindNodeError
+        if (kind === 'max-rounds') return t.taskKindMaxRounds
+        if (kind === 'user-stop') return t.taskKindUserStop
+        return kind === '' ? t.taskKindOther : kind
+      }
+      // run 按钮相位禁用（Task 5 评审建议）：active 才可点；blocked/complete/disarmed/
+      // armed/paused 五态禁用并按相位给 title 提示——与 host POST /runs 的 phase 守卫
+      // （src/host/routes/runs.js）同口径。none（无任务的手工画布）保持可点：
+      // host 守卫同样放行无任务会话，这里不新增发起门槛。
+      const taskRunAllowed = taskPhase === 'active' || taskPhase === 'none'
+      const taskRunHint = taskPhase === 'blocked' ? t.taskRunHintBlocked
+        : taskPhase === 'paused' ? t.taskRunHintPaused
+          : taskPhase === 'complete' ? t.taskRunHintComplete
+            : taskPhase === 'disarmed' ? t.taskRunHintDisarmed
+              : taskPhase === 'armed' ? t.taskRunHintArmed
+                : t.run
+
+      /** POST /task/:action（Task 5 路由）。expectedRevision 自动填当前值；先判 payload.ok。 */
+      const runTaskAction = async (action, extra) => {
+        if (!sessionId) return
+        if (action === 'clear' && !window.confirm(t.taskBlockedClearConfirm)) return
+        setTaskMenuOpen(false)
+        try {
+          // 业务拒绝（PHASE_CONFLICT / REVISION_CONFLICT / BLOCK_REASON_REQUIRED / NO_TASK /
+          // PLAN_NOT_CONFIRMED / RUN_NOT_SUCCEEDED）是 HTTP 200 + { ok:false, error }——
+          // 不判 ok 就会把拒绝当成功（Task 5 客户端契约）。
+          const payload = await request('POST', `/task/${action}`, {
+            sessionId,
+            expectedRevision: Number(task.revision) || 0,
+            ...(extra ?? {}),
+          })
+          if (payload?.ok === false) {
+            setNotice(payload.error === 'REVISION_CONFLICT'
+              ? t.taskRevisionConflict
+              : `${t.taskActionFailed}：${payload.error ?? 'unknown'}`)
+            await loadTask(sessionId)
+            return
+          }
+          setNotice(t.taskActionDone)
+          await loadTask(sessionId)
+        } catch (problem) {
+          setError(problem.message)
+        }
+      }
+
+      const submitTaskBlock = async () => {
+        const detail = taskBlockDraft.trim()
+        if (detail === '') {
+          setNotice(t.taskBlockRejected)
+          return
+        }
+        setTaskBlockOpen(false)
+        setTaskBlockDraft('')
+        await runTaskAction('block', { kind: 'user-stop', detail })
+      }
+
+      // 徽章菜单点外关闭（徽章自身 stopPropagation + closest 双保险，避免「开即关」）
+      useEffect(() => {
+        if (!taskMenuOpen) return undefined
+        const onDown = (event) => {
+          if (event.target && typeof event.target.closest === 'function' && event.target.closest('.daf-task-phase')) return
+          setTaskMenuOpen(false)
+        }
+        window.addEventListener('pointerdown', onDown)
+        return () => window.removeEventListener('pointerdown', onDown)
+      }, [taskMenuOpen])
+
       return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, style: { height: '100%', minHeight: 0 } },
         h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),
         h('div', { className: 'daf-canvas-root' },
@@ -6327,7 +6595,7 @@ window.__ModuleLoader__.load({
             h(Btn, { variant: 'danger', onClick: () => void deleteCurrent(), disabled: busy || !current, 'data-tip': t.deleteFlow }, h(Icon, { name: 'trash', size: 15 })),
             h('span', { className: 'daf-toolbar-sep', 'aria-hidden': 'true' }),
             h(Btn, { onClick: toggleDevPanels, title: t.devPanels, 'data-tip': t.devPanels, 'aria-pressed': String(Boolean(showDevPanels)), className: showDevPanels ? 'daf-btn-dev is-on' : 'daf-btn-dev' }, h(Icon, { name: 'gear', size: 15 })),
-            run.runStatus === 'running' && !paused ? h(Btn, { onClick: () => control('pause'), title: t.pause, 'data-tip': t.pause }, h(Icon, { name: 'pause', size: 15 })) : run.runStatus === 'running' && paused ? h(Btn, { onClick: () => control('resume'), 'data-tip': t.resume }, h(Icon, { name: 'play', size: 15 })) : h(Btn, { variant: 'primary', onClick: startRun, disabled: busy || !current, 'data-tip': t.run }, h(Icon, { name: 'play', size: 15 })),
+            run.runStatus === 'running' && !paused ? h(Btn, { onClick: () => control('pause'), title: t.pause, 'data-tip': t.pause }, h(Icon, { name: 'pause', size: 15 })) : run.runStatus === 'running' && paused ? h(Btn, { onClick: () => control('resume'), 'data-tip': t.resume }, h(Icon, { name: 'play', size: 15 })) : h(Btn, { variant: 'primary', onClick: startRun, disabled: busy || !current || !taskRunAllowed, title: taskRunHint, 'data-tip': taskRunHint }, h(Icon, { name: 'play', size: 15 })),
             runId && run.runStatus === 'running' ? h(Btn, { variant: 'danger', onClick: () => control('cancel'), 'data-tip': t.cancelRun }, h(Icon, { name: 'cross', size: 15 })) : null,
             h(Btn, { onClick: validate, disabled: busy || !current, 'data-tip': t.validate }, h(Icon, { name: 'check', size: 15 })),
             h(Btn, { onClick: () => current && mutate((wf) => autoLayout(wf)), disabled: !current, 'data-tip': t.autoLayout }, h(Icon, { name: 'refresh', size: 15 })),
@@ -6367,6 +6635,134 @@ window.__ModuleLoader__.load({
               h('span', { className: 'daf-confirm-toggle-label' + (confirmModeUi === 'auto' ? ' is-on' : '') }, t.confirmAuto),
               h('span', { className: 'daf-confirm-toggle-track' }, h('span', { className: 'daf-confirm-toggle-knob' })),
               h('span', { className: 'daf-confirm-toggle-label' + (confirmModeUi === 'manual' ? ' is-on' : '') }, t.confirmManual)),
+            // Task 7 头部阶段条（design §6）：阶段徽章 · 第 N/M 轮 · objective 截断。
+            // 徽章即菜单入口（点开只列当前相位合法动作）；菜单挂徽章下方，不占画布布局。
+            h('span', { className: 'daf-task-phase', style: { position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+              h('button', {
+                type: 'button',
+                className: 'daf-tip',
+                'data-tip': t.taskMenuHint,
+                'aria-label': t.taskMenuTitle,
+                'aria-expanded': String(taskMenuOpen),
+                'aria-haspopup': 'menu',
+                disabled: taskMenuItems.length === 0,
+                onClick: (event) => {
+                  event.stopPropagation()
+                  setTaskMenuOpen((open) => !open)
+                },
+                style: {
+                  display: 'inline-flex', alignItems: 'center', gap: 5, flex: 'none',
+                  border: `1px solid ${taskMeta.tone}`, borderRadius: 999, padding: '2px 8px',
+                  background: 'transparent', color: taskMeta.tone, fontSize: 11, fontWeight: 600,
+                  cursor: taskMenuItems.length === 0 ? 'default' : 'pointer',
+                  opacity: taskPhase === 'disarmed' || taskPhase === 'none' ? 0.72 : 1,
+                },
+              },
+                h('span', { style: { width: 7, height: 7, borderRadius: '50%', background: taskMeta.tone, display: 'inline-block' } }),
+                taskMeta.label,
+                taskPhase === 'disarmed' ? `· ${t.taskPhaseDisarmed}` : null),
+              h('span', { className: 'daf-muted', style: { fontVariantNumeric: 'tabular-nums', flex: 'none' } }, taskRoundText),
+              task.objective
+                ? h('span', {
+                    className: 'daf-muted',
+                    title: task.objective,
+                    style: { maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                  }, task.objective)
+                : null,
+              taskMenuOpen && taskMenuItems.length > 0
+                ? h('div', {
+                    role: 'menu',
+                    'aria-label': t.taskMenuTitle,
+                    style: {
+                      position: 'absolute', top: '100%', left: 0, marginTop: 6, zIndex: 30,
+                      display: 'flex', flexDirection: 'column', gap: 2, minWidth: 150, padding: 6,
+                      borderRadius: 10, border: '1px solid var(--dsw-alias-border-l1)',
+                      background: 'var(--dsw-alias-bg-overlay)', boxShadow: 'var(--daf-shadow-2)',
+                    },
+                  },
+                    taskMenuItems.map((item) => h('button', {
+                      key: item.action,
+                      type: 'button',
+                      role: 'menuitem',
+                      className: 'daf-tip',
+                      'data-tip': `${t.taskMenuTitle} · ${taskMeta.label}`,
+                      style: {
+                        textAlign: 'left', border: 'none', background: 'transparent', borderRadius: 6,
+                        padding: '5px 8px', fontSize: 12, cursor: 'pointer',
+                        color: item.action === 'clear' ? 'var(--dsw-alias-state-error-primary)' : 'var(--dsw-alias-label-primary)',
+                      },
+                      onClick: (event) => {
+                        event.stopPropagation()
+                        if (item.action === 'block') {
+                          setTaskBlockDraft('')
+                          setTaskBlockOpen(true)
+                          setTaskMenuOpen(false)
+                          return
+                        }
+                        void runTaskAction(item.action)
+                      },
+                    }, item.label)))
+                : null),
+            // Task 7 blocked 红色原因横幅（design §6）：{kind, detail, sinceRound, rounds} 全展示 + 解除
+            taskPhase === 'blocked'
+              ? h('div', {
+                  className: 'daf-task-banner',
+                  role: 'status',
+                  'data-phase': 'blocked',
+                  style: {
+                    flex: '1 1 100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+                    border: '1px solid var(--dsw-alias-state-error-primary)', borderRadius: 10, padding: '6px 8px',
+                    background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent)',
+                  },
+                },
+                  h('strong', { style: { color: 'var(--dsw-alias-state-error-primary)', fontSize: 12 } }, t.taskBlockedTitle),
+                  h('span', { className: 'daf-muted' }, `${t.taskBlockedKind}: ${taskBlockKindLabel(task.blocked)}`),
+                  h('span', { style: { flex: '1 1 240px', minWidth: 0, fontSize: 12 } }, String(task.blocked?.detail ?? '').slice(0, 300)),
+                  h('span', { className: 'daf-muted', style: { fontVariantNumeric: 'tabular-nums', flex: 'none' } },
+                    `${t.taskBlockedSince} ${Number(task.blocked?.sinceRound) || 0} ${t.taskRoundUnit} · ${t.taskBlockedRounds} ${Number(task.blocked?.rounds) || 0} ${t.taskBlockedRoundsUnit}`),
+                  h(Btn, { variant: 'danger', onClick: () => void runTaskAction('clear'), disabled: busy }, t.taskBlockedClear))
+              : null,
+            // Task 7 complete 绿色总结条（design §6）：objective 全句 + 轮次统计
+            taskPhase === 'complete'
+              ? h('div', {
+                  className: 'daf-task-banner',
+                  role: 'status',
+                  'data-phase': 'complete',
+                  style: {
+                    flex: '1 1 100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+                    border: '1px solid var(--dsw-alias-state-success-primary)', borderRadius: 10, padding: '6px 8px',
+                    background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)',
+                  },
+                },
+                  h('strong', { style: { color: 'var(--dsw-alias-state-success-primary)', fontSize: 12 } }, t.taskCompleteTitle),
+                  h('span', { style: { flex: '1 1 240px', minWidth: 0, fontSize: 12 } }, task.objective),
+                  h('span', { className: 'daf-muted', style: { fontVariantNumeric: 'tabular-nums', flex: 'none' } }, taskRoundText))
+              : null,
+            // Task 7 paused 冻结（design §6）：半透明遮罩条 + 「已暂停」角标 + 冻结 run 显示。
+            // 遮罩条给整条头部半透明黄底 + 角标；run 显示的冻结是自然结果——host 暂停后
+            // run 帧停更，taskStore 的 nodes/cursor/logs 保持最后一帧（不另做状态快照）。
+            taskPhase === 'paused'
+              ? h('div', {
+                  className: 'daf-task-banner',
+                  role: 'status',
+                  'data-phase': 'paused',
+                  style: {
+                    flex: '1 1 100%', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap',
+                    border: '1px solid var(--dsw-alias-state-warn-primary)', borderRadius: 10, padding: '6px 8px',
+                    background: 'color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent)',
+                    opacity: 0.88,
+                  },
+                },
+                  h('span', {
+                    className: 'daf-badge',
+                    style: {
+                      border: '1px solid var(--dsw-alias-state-warn-primary)', color: 'var(--dsw-alias-state-warn-primary)',
+                      borderRadius: 999, padding: '1px 8px', fontSize: 11, fontWeight: 600, flex: 'none',
+                    },
+                  }, t.taskPausedBadge),
+                  h('span', { className: 'daf-muted', style: { flex: '1 1 200px', minWidth: 0 } }, t.taskPausedNote),
+                  h('span', { className: 'daf-muted', style: { flex: 'none', fontVariantNumeric: 'tabular-nums' } }, t.taskPausedFreeze))
+              : null,
             sessionBusy ? h('span', { className: 'daf-busy-pill', title: t.busyHint }, h('span', { className: 'daf-busy-dot' }), t.busyNow) : null,
             notice ? h('span', { className: 'daf-muted' }, notice) : null,
             error ? h('span', { className: 'daf-error', title: error }, error.slice(0, 60)) : null,
@@ -6384,6 +6780,24 @@ window.__ModuleLoader__.load({
                 h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end' } },
                   h(Btn, { onClick: () => setMermaidOpen(false) }, t.cancel),
                   h(Btn, { variant: 'primary', onClick: () => void importMermaid(), disabled: busy || mermaidText.trim() === '' }, t.mermaidImport)))) : null,
+            taskBlockOpen
+              ? h(Modal, { title: t.taskBlockPromptTitle, onClose: () => setTaskBlockOpen(false) },
+                h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8, minWidth: 300 } },
+                  h(Field, { label: t.taskBlockPromptKind },
+                    h('input', { className: 'daf-input', value: 'user-stop', readOnly: true, 'aria-label': t.taskBlockPromptKind })),
+                  h(Field, { label: t.taskBlockPromptDetail, hint: t.taskBlockPromptHint },
+                    h('textarea', {
+                      className: 'daf-textarea',
+                      rows: 4,
+                      value: taskBlockDraft,
+                      'aria-label': t.taskBlockPromptDetail,
+                      placeholder: t.taskBlockPromptDetail,
+                      onChange: (event) => setTaskBlockDraft(event.target.value),
+                    })),
+                  h('div', { style: { display: 'flex', gap: 6, justifyContent: 'flex-end' } },
+                    h(Btn, { onClick: () => setTaskBlockOpen(false) }, t.cancel),
+                    h(Btn, { variant: 'primary', onClick: () => void submitTaskBlock(), disabled: taskBlockDraft.trim() === '' }, t.taskBlockPromptSubmit))))
+              : null,
             composeOpen ? h(Modal, { title: t.compose, onClose: () => setComposeOpen(false) },
               h('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
                 h('textarea', {

@@ -26,6 +26,9 @@ const compose = await import(new URL('file://' + join(hostDir, 'compose.js').rep
 const experience = await import(new URL('file://' + join(hostDir, 'experience.js').replace(/\\/g, '/')))
 const textfit = await import(new URL('file://' + join(hostDir, 'flow', 'textfit.js').replace(/\\/g, '/')))
 const merger = await import(new URL('file://' + join(hostDir, 'flow', 'merge.js').replace(/\\/g, '/')))
+// Task 7 画布渲染守护：host 侧合法迁移矩阵（TASK_TRANSITIONS）——客户端徽章菜单持副本，
+// 跨侧一致性核对必须拿到 host 真源（详见 19d 节注释）
+const taskManager = await import(new URL('file://' + join(hostDir, 'task.js').replace(/\\/g, '/')))
 
 let passed = 0
 let failed = 0
@@ -752,10 +755,124 @@ function check(section, label, ok, extra) {
     apiShard.includes('let entry = runStreamHub.runs.get(runId)') && apiShard.includes('entry.closed') && apiShard.includes('closed: false'))
 }
 
+// ── 19d. Task 7 画布渲染守护（design §6：阶段条 / 横幅 / 轮次 / 徽章菜单）──
+// 背景：本项目的高发缺陷形态是「代码看起来对、实际从未生效」（见文件头注释）——
+// 渲染逻辑尤其如此（对了字段名、错了读取方）。本节把 design §6 与 Task 7 brief 的
+// 每条要求钉成可执行断言，并做本仓库第一次「客户端矩阵 ↔ host 矩阵」跨侧核对：
+// host 不导出合法迁移矩阵给 client，客户端持副本（徽章菜单合法性），副本漂移的
+// 后果是「显示非法迁移」或「漏掉合法迁移」——单侧断言抓不到，必须两边对齐比。
+{
+  const section = 'render-task'
+  const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
+  const dictSrc = readFileSync(join(root, 'src', 'client', '02-dict.js'), 'utf8')
+  const zhBlock = dictSrc.slice(dictSrc.indexOf('zh: {'), dictSrc.indexOf('en: {'))
+  const enBlock = dictSrc.slice(dictSrc.indexOf('en: {'))
+  const dictHas = (block, key) => new RegExp('^\\s+' + key + ':', 'm').test(block)
+  const MANUAL_ACTIONS = ['pause', 'resume', 'block', 'complete', 'clear']
+  const PHASES = ['armed', 'active', 'paused', 'blocked', 'complete', 'disarmed']
+
+  // ① 头部阶段条：phase → 徽章七值齐全（Task 6 评审：none 空值态必须覆盖）
+  check(section, 'phase→徽章七值齐全（六相位 + none 空值态）',
+    PHASES.every((phase) => new RegExp('^\\s+' + phase + ": 'var\\(--dsw", 'm').test(canvas))
+    && new RegExp("^\\s+none: 'var\\(--dsw", 'm').test(canvas))
+  const PHASE_LABEL_KEYS = ['taskPhaseArmed', 'taskPhaseActive', 'taskPhasePaused', 'taskPhaseBlocked', 'taskPhaseComplete', 'taskPhaseDisarmed', 'taskPhaseNone']
+  check(section, 'phase 标签词条 ×7 双语齐全',
+    PHASE_LABEL_KEYS.every((key) => dictHas(zhBlock, key) && dictHas(enBlock, key)),
+    PHASE_LABEL_KEYS.join('/'))
+  check(section, '头部阶段条三要素（徽章 · 第 N/M 轮 · objective 截断）',
+    canvas.includes('taskRoundText') && canvas.includes('textOverflow: \'ellipsis\'') && canvas.includes('daf-task-phase'))
+
+  // ② blocked 红色原因横幅：四字段全展示 + 解除（二次确认 + 先判 ok）
+  check(section, 'blocked 横幅展示 {kind, detail, sinceRound, rounds} 四字段',
+    canvas.includes('taskBlockKindLabel(task.blocked)') && canvas.includes('task.blocked?.detail')
+    && canvas.includes('task.blocked?.sinceRound') && canvas.includes('task.blocked?.rounds'))
+  check(section, 'blocked 横幅带「解除」按钮（POST /task/clear）', canvas.includes("void runTaskAction('clear')"))
+  check(section, '解除走二次确认', canvas.includes('window.confirm(t.taskBlockedClearConfirm)'))
+  check(section, '任务动作先判 payload.ok 再判成功（Task 5 拒绝契约）',
+    canvas.includes('payload?.ok === false') && canvas.includes('expectedRevision: Number(task.revision) || 0'))
+  const BLOCK_KIND_KEYS = ['taskKindRunFailed', 'taskKindAwaitTimeout', 'taskKindNodeError', 'taskKindMaxRounds', 'taskKindUserStop', 'taskKindOther']
+  check(section, 'blocked kind 标签 ×6 双语齐全',
+    BLOCK_KIND_KEYS.every((key) => dictHas(zhBlock, key) && dictHas(enBlock, key)), BLOCK_KIND_KEYS.join('/'))
+
+  // ③ complete 总结 / paused 冻结 / disarmed 灰化
+  check(section, 'complete 绿色总结条（objective 全句 + 轮次统计）',
+    canvas.includes("'data-phase': 'complete'") && canvas.includes('taskCompleteTitle'))
+  check(section, 'paused 冻结渲染（已暂停角标 + 冻结提示）',
+    canvas.includes("'data-phase': 'paused'") && canvas.includes('t.taskPausedBadge') && canvas.includes('t.taskPausedFreeze'))
+  check(section, 'disarmed 徽章灰化附「已解除」', canvas.includes('`· ${t.taskPhaseDisarmed}`'))
+
+  // ④ 轮次可视化（sub 泳道口径，不得全表扫描）
+  check(section, '轮次圆点挂在 sub 泳道节点（design §6 口径）',
+    canvas.includes("lane.id !== 'sub'") && canvas.includes('taskRoundDotIds.has(node.id)') && canvas.includes('daf-node-round-dot'))
+  check(section, '轮次圆点只读 lanes 元数据（无全表扫描）',
+    canvas.includes('const lanes = Array.isArray(current?.lanes) ? current.lanes : []'))
+  // 声明顺序：nodesView 是渲染期内联求值的 IIFE（非惰性），taskRoundDotIds 必须在它
+  // 之前初始化——后声明就是 TDZ ReferenceError（node --check 抓不到的事故类）。
+  const dotLine = canvas.split(String.fromCharCode(10)).findIndex((l) => l.includes('const taskRoundDotIds'))
+  const nodesLine = canvas.split(String.fromCharCode(10)).findIndex((l) => l.includes('const nodesView = '))
+  check(section, '声明顺序：taskRoundDotIds 先于 nodesView（防 TDZ）',
+    dotLine > 0 && nodesLine > 0 && dotLine < nodesLine, `dots@${dotLine} vs nodesView@${nodesLine}`)
+  check(section, '轮次文案双语（taskRoundNew）', dictHas(zhBlock, 'taskRoundNew') && dictHas(enBlock, 'taskRoundNew'))
+
+  // ⑤ 徽章菜单：合法性矩阵函数 + none 空列表 + 与 host TASK_TRANSITIONS 逐行一致
+  check(section, '菜单合法矩阵函数存在（taskActionsFor）', canvas.includes('const taskActionsFor = (phase)'))
+  check(section, 'none 相位不列任何动作（无任务可操作）', canvas.includes("if (phase === 'none') return []"))
+  const clientRows = [...canvas.matchAll(/\{\s*action: '(\w+)',\s*from: \[([^\]]*)\],?\s*\}/g)]
+    .map((m) => ({ action: m[1], from: m[2].split(',').map((s) => s.trim().replace(/'/g, '')).filter((s) => s !== '') }))
+  const clientMatrix = new Map(clientRows.map((row) => [
+    row.action,
+    new Set(row.from[0] === '*' ? [...PHASES] : row.from),
+  ]))
+  const hostMatrix = new Map()
+  for (const row of taskManager.TASK_TRANSITIONS) {
+    if (!MANUAL_ACTIONS.includes(row.trigger)) continue
+    const froms = row.from === '*' ? [...PHASES] : [row.from]
+    if (!hostMatrix.has(row.trigger)) hostMatrix.set(row.trigger, new Set())
+    for (const from of froms) hostMatrix.get(row.trigger).add(from)
+  }
+  check(section, '客户端矩阵五行 = host 显式动作五行（pause/resume/block/complete/clear）',
+    clientMatrix.size === 5 && hostMatrix.size === 5
+    && MANUAL_ACTIONS.every((action) => clientMatrix.has(action) && hostMatrix.has(action)),
+    `client ${clientMatrix.size} 行 / host ${hostMatrix.size} 行`)
+  const drift = MANUAL_ACTIONS.filter((action) => {
+    const client = clientMatrix.get(action)
+    const host = hostMatrix.get(action)
+    if (!client || !host || client.size !== host.size) return true
+    return [...client].some((phase) => !host.has(phase))
+  })
+  check(section, '矩阵逐行一致（每动作的来源相位集合 = host TASK_TRANSITIONS）', drift.length === 0,
+    drift.length ? '漂移: ' + drift.join(',') : '')
+  // 菜单项 = 矩阵动作的标签（漏一个标签，菜单就出现空文案）
+  const ACTION_KEYS = ['taskActionPause', 'taskActionResume', 'taskActionBlock', 'taskActionComplete', 'taskActionClear']
+  check(section, '操作按钮 ×5 双语词条齐全',
+    ACTION_KEYS.every((key) => dictHas(zhBlock, key) && dictHas(enBlock, key)), ACTION_KEYS.join('/'))
+
+  // ⑥ run 按钮相位禁用（Task 5 评审建议；与 host POST /runs phase 守卫同口径）
+  check(section, 'run 按钮相位禁用（active/none 才可点，五态禁用 + 相位 title）',
+    canvas.includes("const taskRunAllowed = taskPhase === 'active' || taskPhase === 'none'")
+    && canvas.includes('disabled: busy || !current || !taskRunAllowed') && canvas.includes('title: taskRunHint'))
+  const RUN_HINT_KEYS = ['taskRunHintArmed', 'taskRunHintPaused', 'taskRunHintBlocked', 'taskRunHintComplete', 'taskRunHintDisarmed']
+  check(section, 'run 禁用提示 ×5 双语词条齐全',
+    RUN_HINT_KEYS.every((key) => dictHas(zhBlock, key) && dictHas(enBlock, key)), RUN_HINT_KEYS.join('/'))
+
+  // ⑦ 新词条双语对称（静态引用 + 动态标签键两条线都查）
+  const taskRefs = [...new Set([...canvas.matchAll(/\bt\.(task[A-Za-z0-9]*)/g)].map((m) => m[1]))]
+  const dynamicRefs = [...new Set([...canvas.matchAll(/'(task(?:Action|Phase)[A-Za-z0-9]*)'/g)].map((m) => m[1]))]
+  const allRefs = [...new Set([...taskRefs, ...dynamicRefs])]
+  check(section, 'Task 7 新词条双语对称（zh/en 同键同在场）',
+    allRefs.length >= 40 && allRefs.every((key) => dictHas(zhBlock, key) && dictHas(enBlock, key)),
+    allRefs.length + ' 键')
+
+  // ⑧ 不变量：⑥⑦ 已验收渲染原样（节点/边/泳道/缩略图/巡航/锚点/大纲）
+  for (const marker of ['laneBandsView', 'phaseFramesView', 'outlineRows', 'tourGo', 'daf-node-head', 'daf-anchor', 'edgeDCached(fromRect, toRect, edge, obstacleGrid,']) {
+    check(section, `既有渲染未动：${marker.slice(0, 26)}`, canvas.includes(marker))
+  }
+}
+
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
 {
   const section = 'meta-guard'
-  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge']
+  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task']
   const seen = new Set(results.map((r) => r.section))
   const missing = REQUIRED_SECTIONS.filter((name) => !seen.has(name))
   check(section, '必需 section 全部执行（routing 曾被吞进 4.6KB 注释静默失效）', missing.length === 0, missing.length ? '缺失: ' + missing.join(',') : '')
