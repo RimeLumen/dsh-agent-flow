@@ -877,8 +877,15 @@ function extractDecl(src, marker) {
     && entry.includes('t.taskActionResume') && entry.includes("void runTaskAction('resume')")
     && entry.includes("taskPhase === 'paused'")
     && maskInCss && cssShard.includes('--dsw-alias-state-warn-primary')
-  check(section, 'paused 画布级遮罩存在（整幅半透明黄调 + 已暂停提示 + resume 按钮，样式落 04-css）',
-    maskOk, `entry=${maskInEntry} css=${maskInCss}`)
+    // Task 10 re-review Nit（z 序无守护硬化）：本断言此前只钉「样式表存在」，不碰
+    // z-index 与滚动冻结——V5 实测把 .daf-paused-mask 的 z-index 12→20（与 toolbar/
+    // side-rail 同级的 z-20）遮照旧全绿。z-12 < z-20 是「画布外必要交互不被挡」的
+    // 承重设计，必须钉死；同理钉 :has 滚动冻结（删掉后遮罩仍在位，但 wrap 滚动可把
+    // 遮罩卷出可视区外——行为退化却无人红灯）。等价重构（换 z 值写法/换选择器）会
+    // 误红：改代码时同步这两枚文本钉，不得删断言了事（A-7 同款纪律）。
+    && cssShard.includes('z-index: 12') && cssShard.includes(':has(')
+  check(section, 'paused 画布级遮罩存在（条件+层级+滚动冻结钉）',
+    maskOk, `entry=${maskInEntry} css=${maskInCss} z12=${cssShard.includes('z-index: 12')} has=${cssShard.includes(':has(')}`)
   check(section, 'disarmed 徽章灰化附「已解除」', canvas.includes('`· ${t.taskPhaseDisarmed}`'))
 
   // ④ 轮次可视化（sub 泳道口径，不得全表扫描）
