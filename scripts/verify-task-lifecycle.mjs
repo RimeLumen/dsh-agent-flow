@@ -12,7 +12,7 @@
 // 内存 store stub（{ state: { tasks: [] }, mutate }）自足运行（case1-8）；case9 走
 // 真实 Store（progress.md pre-flight：case5 保留 stub、case9 用真 Store，双轨）。
 // store.mutate 是异步的（真实 Store 同语义），故所有任务操作统一 await。
-// 退出码 0 = 16/16 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 5 的
+// 退出码 0 = 16/16 通过；任一失败退出码 1。本脚本由 Task 5/9 接入门禁（Task 9 的
 // selfcheck task-lifecycle 守护段与 Task 9 的提交链引用它；自身不注册进 selfcheck）。
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'

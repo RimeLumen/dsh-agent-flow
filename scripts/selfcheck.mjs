@@ -11,7 +11,7 @@
  * 退出码：0 = 全部通过；1 = 有失败项。
  */
 
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
@@ -298,7 +298,7 @@ function check(section, label, ok, extra) {
   const hostIndex = readFileSync(join(root, 'src', 'host', 'index.js'), 'utf8')
   const clientSrc = readFileSync(join(root, 'src', 'client.js'), 'utf8')
   const routeText = readFileSync(join(root, 'src', 'host', 'routes', 'index.js'), 'utf8')
-  const routeFiles = ['plan', 'workflow', 'runs', 'data', 'errors', 'experience', 'selection']
+  const routeFiles = ['plan', 'workflow', 'runs', 'data', 'task', 'errors', 'experience', 'selection']
     .map((n) => readFileSync(join(root, 'src', 'host', 'routes', n + '.js'), 'utf8')).join('\n')
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
@@ -325,6 +325,38 @@ function check(section, label, ok, extra) {
   check(section, '回收站视图存在', clientSrc.includes('recycleTitle'))
   check(section, '旧 flowRows 内联列表已删除', !clientSrc.includes('const flowRows'))
   check(section, '路由 /plan/confirm 存在', routeFiles.includes("'/plan/confirm'"))
+
+  // Task 5 位移守的 task-routes 段（Task 9 落地，Deviation 裁决的扫描面）：routes/task.js
+  // 纳入 routeFiles 后，/task 的两条路由与白名单在此有守护。契约的深守护在
+  // verify-task-lifecycle case14（真实路由 handler 全序列），本节守住「路由面真的
+  // 在扫描集里」+ 两个单点锚（声明五值 / 空 detail 行为级拒绝，非纯文本）。
+  check(section, 'task 路由 pattern 存在（GET /task + POST /task/:action）',
+    routeFiles.includes("pattern: '/task'") && routeFiles.includes("pattern: '/task/:action'"))
+  check(section, 'TASK_ACTIONS 五值白名单（pause/resume/block/complete/clear，Object.freeze）',
+    routeFiles.includes("TASK_ACTIONS = Object.freeze(['pause', 'resume', 'block', 'complete', 'clear'])"))
+  // 行为级锚：走真实 routes/task.js handler + 真 TaskManager（内存 stub store），
+  // 空 detail 的 block 必须被拒（HTTP 200 + ok:false + BLOCK_REASON_REQUIRED）——
+  // 纯文本断言证明不了「空 detail 真的被拒」，这正是静默缺陷形态。
+  const wiringTaskMod = await import(new URL('file://' + join(hostDir, 'routes', 'task.js').replace(/\\/g, '/')))
+  const wiringStore = { state: { tasks: [] }, mutate: async (fn) => fn(wiringStore.state) }
+  const wiringTasks = taskManager.createTaskManager({ store: wiringStore, log: () => {} })
+  await wiringTasks.create('sess-wiring', { objective: '接线扫描' })
+  await wiringTasks.publish('sess-wiring', { objective: '接线扫描' })
+  const blockRoute = wiringTaskMod.taskRoutes({ store: wiringStore, registry: { tasks: wiringTasks } })
+    .find((item) => item.method === 'POST' && item.pattern === '/task/:action')
+  const wiringCaptured = { status: 0, body: '' }
+  await blockRoute.handler({
+    res: {
+      writeHead(status) { wiringCaptured.status = status },
+      end(payload) { wiringCaptured.body = typeof payload === 'string' ? payload : String(payload ?? '') },
+    },
+    params: { action: 'block' },
+    body: { sessionId: 'sess-wiring', kind: 'user-stop', detail: '' },
+  })
+  const wiringReply = wiringCaptured.body === '' ? null : JSON.parse(wiringCaptured.body)
+  check(section, 'block 空 detail 行为级拒绝（HTTP 200 + ok:false + BLOCK_REASON_REQUIRED）',
+    wiringCaptured.status === 200 && wiringReply?.ok === false && wiringReply?.error === 'BLOCK_REASON_REQUIRED',
+    `status=${wiringCaptured.status} ${wiringCaptured.body.slice(0, 120)}`)
 
   // 「方法 + 路径」不得重复（同一路径配不同方法是正当 REST；同方法同路径才会让后者永不匹配）
   const pairs = [...routeFiles.matchAll(/method:\s*'([A-Z]+)',\s*\n\s*pattern:\s*'([^']+)'/g)].map((m) => m[1] + ' ' + m[2])
@@ -1307,12 +1339,17 @@ function check(section, label, ok, extra) {
       `status=${got.status} phase=${got.task?.phase} revision=${got.revision}`]
   })
 
+  // 源码形状断言（Task 8 评审 I-6，Task 9 落地注释）：下面两条咬的是源码字面形状，
+  // 等价重构（把 casRevision 提成共享辅助函数、改六字段的拼接/抽取写法）会让它们
+  // 误红——重构 flow-tools.js 时同步更新匹配串，不要直接删断言了事（删了就等于
+  // 放弃「不 coerce 非参与值」「六字段真的进响应体」这两条防回归线）。
   await probe('CAS 判型与 routes/task.js 同口径（typeof 门禁在先，不裸 Number() coerce 非参与值）', async () => {
     const gate = flowToolsSrc.includes("typeof raw === 'number' || typeof raw === 'string'")
       && flowToolsSrc.includes("String(raw).trim() !== ''")
     const sameAsRoute = taskRouteSrc.includes("typeof raw === 'number' || typeof raw === 'string'")
     return [gate && sameAsRoute, `工具面门禁=${gate} 路由同源=${sameAsRoute}`]
   })
+  // 同上（Task 9 评审 I-6 落地）：六字段写入形状断言，等价重构会误红——重构时同步更新。
   await probe('flow_status 六摘录字段写进响应体（增量追加，既有文本行不动）', async () => {
     const fields = ['phase', 'revision', 'roundsStarted', 'maxRounds', 'blocked', 'objective']
       .every((f) => flowToolsSrc.includes(`${f}: taskView?.${f} ??`))
@@ -1331,10 +1368,169 @@ function check(section, label, ok, extra) {
   })
 }
 
+// ── 19g. Task 9 任务生命周期跨段一致性（总断言：四处同源 + 三条行为锚）──
+// 背景：Task 1-8 把同一批契约散落在四段守护里——19d 比客户端矩阵行、19f 比工具
+// action 枚举、verify-task-lifecycle case14 走路由白名单、data.js 曾持自己的钳制
+// 字面量。单侧各绿、彼此漂移正是本仓库高发的静默形态（见文件头注释）。本节以
+// task.js 导入的真源实算为基准，把「host 矩阵 / 客户端矩阵 / 路由白名单 / 工具
+// action」四处串成一条总断言，并补三条此前无行为锚的契约：矩阵 vs 真实
+// accept/reject 行为、revision 严格 +1、history 窗口与导入侧钳制同界。
+// 必须排在 20 门禁元断言之前（REQUIRED_SECTIONS 只可见先执行的段）。
+{
+  const section = 'task-lifecycle'
+  const taskSrc = readFileSync(join(root, 'src', 'host', 'task.js'), 'utf8')
+  const dataSrc = readFileSync(join(root, 'src', 'host', 'routes', 'data.js'), 'utf8')
+  const flowToolsSrc = readFileSync(join(root, 'src', 'host', 'flow-tools.js'), 'utf8')
+  const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
+  const apiShard = readFileSync(join(root, 'src', 'client', '03-api.js'), 'utf8')
+  const taskRouteMod = await import(new URL('file://' + join(hostDir, 'routes', 'task.js').replace(/\\/g, '/')))
+  const PHASES = [...taskManager.TASK_PHASES]
+  const MANUAL = ['pause', 'resume', 'block', 'complete', 'clear']
+  // 每次新实例配新 stub store（写队列与 counters 按实例隔离，复用会串现场）。
+  const newMgr = () => {
+    const state = { tasks: [] }
+    return taskManager.createTaskManager({ store: { state, mutate: async (fn) => fn(state) }, log: () => {} })
+  }
+
+  // ── ① 单一真源：TASK_TRANSITIONS 全文只定义一次（task.js）；客户端副本只能是
+  // 派生的 TASK_ACTION_MATRIX，不得出现第二份 transitions 定义 ──
+  const matrixDefs = [
+    ['src/host/task.js', taskSrc],
+    ['src/host/routes/task.js', readFileSync(join(root, 'src', 'host', 'routes', 'task.js'), 'utf8')],
+    ['src/host/flow-tools.js', flowToolsSrc],
+    ['src/host/plan.js', readFileSync(join(root, 'src', 'host', 'plan.js'), 'utf8')],
+    ['src/client.js', readFileSync(join(root, 'src', 'client.js'), 'utf8')],
+    ['src/client/08-canvas.js', canvas],
+  ].filter(([, src]) => src.includes('TASK_TRANSITIONS = Object.freeze(')).map(([name]) => name)
+  check(section, 'TASK_TRANSITIONS 唯一定处（仅 task.js；客户端持派生副本 TASK_ACTION_MATRIX）',
+    matrixDefs.length === 1 && matrixDefs[0] === 'src/host/task.js', matrixDefs.join(',') || '无定义')
+
+  // ── ② 四处同源总断言：host 实算矩阵 = 客户端矩阵 = 路由白名单 = 工具 action ──
+  // host 真源实算（不经任何副本）：trigger 展开成 from 相位集合，'*' 对六相位全生效。
+  const hostSets = new Map(MANUAL.map((action) => [action, new Set()]))
+  for (const row of taskManager.TASK_TRANSITIONS) {
+    if (!hostSets.has(row.trigger)) continue
+    for (const from of (row.from === '*' ? PHASES : [row.from])) hostSets.get(row.trigger).add(from)
+  }
+  const clientSets = new Map([...canvas.matchAll(/\{\s*action: '(\w+)',\s*from: \[([^\]]*)\],?\s*\}/g)]
+    .map((m) => {
+      const froms = m[2].split(',').map((s) => s.trim().replace(/'/g, '')).filter((s) => s !== '')
+      // 'from[0] === "*"' 行（clear）对六相位全生效——与 render-task 段同口径展开。
+      return [m[1], new Set(froms[0] === '*' ? PHASES : froms)]
+    }))
+  const sameSet = (a, b) => Boolean(a) && Boolean(b) && a.size === b.size && [...a].every((p) => b.has(p))
+  const clientDrift = MANUAL.filter((action) => !sameSet(clientSets.get(action), hostSets.get(action)))
+  check(section, '客户端矩阵 = host TASK_TRANSITIONS 实算（五动作逐集合，徽章菜单同源）',
+    clientDrift.length === 0 && clientSets.size === 5,
+    clientDrift.length ? '漂移: ' + clientDrift.join(',') : MANUAL.map((a) => a + '[' + [...hostSets.get(a)].join(',') + ']').join(' '))
+  const routeSame = JSON.stringify([...taskRouteMod.TASK_ACTIONS]) === JSON.stringify(MANUAL)
+  const toolSame = flowToolsSrc.includes("import { TASK_ACTIONS } from './routes/task.js'")
+    && /enum: TASK_ACTIONS/.test(flowToolsSrc)
+  check(section, '路由白名单 = 工具 action enum = 五值（flow_task 引用同一常量，无内联第二份）',
+    routeSame && toolSame,
+    `路由=${JSON.stringify([...taskRouteMod.TASK_ACTIONS])} 工具同常量=${toolSame}`)
+
+  // ── ③ 行为锚：canTransition（状态机唯一合法性入口）与矩阵实算逐格一致（30 格） ──
+  const ACTION_TO = { pause: 'paused', resume: 'active', block: 'blocked', complete: 'complete', clear: 'disarmed' }
+  const behaviorDrift = []
+  for (const phase of PHASES) {
+    for (const action of MANUAL) {
+      const expected = hostSets.get(action).has(phase)
+      const actual = taskManager.canTransition(phase, ACTION_TO[action], action)
+      if (expected !== actual) behaviorDrift.push(`${phase}->${action} 实算=${expected} 实际=${actual}`)
+    }
+  }
+  check(section, 'canTransition 逐格 = 矩阵实算（30 格全对齐，状态机不持内联判断）',
+    behaviorDrift.length === 0, behaviorDrift.join(' | ') || '30/30 格一致')
+
+  // ── ④ 行为锚：revision 严格 +1（受理）／被拒不动盘（相位、CAS、无因阻塞） ──
+  const mgr = newMgr()
+  const rev0 = mgr.get('s-tl')?.revision ?? -1
+  const seq = [
+    await mgr.create('s-tl', { objective: '跨段一致性' }),
+    await mgr.publish('s-tl', { objective: '跨段一致性' }),  // 0 → 1
+    await mgr.pause('s-tl'),                                // 1 → 2
+    await mgr.resume('s-tl'),                               // 2 → 3
+    await mgr.block('s-tl', { kind: 'user-stop', detail: '排障锚点' }), // 3 → 4
+    await mgr.clear('s-tl'),                                // 4 → 5
+    await mgr.publish('s-tl', { objective: '跨段一致性·续' }), // 5 → 6
+  ]
+  const rejectPhase = await mgr.pause('s-tl', 0)      // active 上 pause 合法但 CAS 必失（双重拒绝）
+  const rejectNoReason = await mgr.block('s-tl', { kind: 'user-stop', detail: '' }) // 无因阻塞 → 拒
+  await mgr.clear('s-tl')                              // 6 → 7
+  const rejectTerminal = await mgr.pause('s-tl')       // disarmed 上 pause → PHASE_CONFLICT
+  const accepted = seq.filter((r) => r.ok === true).map((r) => r.task?.revision)
+  // 受理序列 7 步：create=0 / publish=1 / pause=2 / resume=3 / block=4 / clear=5 / 再 publish=6。
+  const monotonic = rev0 === -1
+    && accepted.length === 7
+    && accepted.every((rev, i) => i === 0 || rev === accepted[i - 1] + 1)
+    && accepted[0] === 0 && accepted[6] === 6
+  const rejectsStable = rejectPhase.ok === false && rejectNoReason.ok === false && rejectTerminal.ok === false
+    && [rejectPhase, rejectNoReason, rejectTerminal].every((r) => r.revision === undefined || r.revision === 6)
+    && mgr.get('s-tl').revision === 7
+    && mgr.get('s-tl').phase === 'disarmed'
+  check(section, 'revision 单调：受理严格 +1（create/publish/pause/resume/block/clear/publish = 0..6）',
+    monotonic, accepted.join(',') || '(无受理)')
+  check(section, 'revision 稳定性：被拒（相位/CAS/无因）不动盘、不回退',
+    rejectsStable,
+    `cas=${rejectPhase.error} noReason=${rejectNoReason.error} terminal=${rejectTerminal.error} 当前 revision=${mgr.get('s-tl').revision}`)
+
+  // ── ⑤ history 窗口 20 + 导入侧同界：滑窗数与 block 钳制都引用单一真源 ──
+  const mgr2 = newMgr()
+  await mgr2.create('s-tl2', { objective: '滑窗' })
+  await mgr2.publish('s-tl2', { objective: '滑窗' })
+  for (let i = 0; i < 24; i += 1) await mgr2.settleRound('s-tl2', { outcome: 'skipped' })
+  const hist = mgr2.get('s-tl2').history
+  const windowMatches = taskManager.HISTORY_WINDOW === 20
+  const dataWindow = dataSrc.match(/\.slice\(-(\d+)\)/)
+  const dataSameWindow = Boolean(dataWindow) && Number(dataWindow[1]) === taskManager.HISTORY_WINDOW
+  const clampsSame = dataSrc.includes('kind: raw.blocked.kind.trim().slice(0, BLOCK_KIND_MAX)')
+    && dataSrc.includes('detail: raw.blocked.detail.trim().slice(0, BLOCK_DETAIL_MAX)')
+    && taskManager.BLOCK_KIND_MAX === 64 && taskManager.BLOCK_DETAIL_MAX === 500
+  check(section, 'history 滑窗口 20：25 次 mutate 后恰留 20 条（最旧出窗，revision 6..25）',
+    windowMatches && hist.length === 20 && hist[0].revision === 6 && hist[hist.length - 1].revision === 25,
+    ` HISTORY_WINDOW=${taskManager.HISTORY_WINDOW} 实留=${hist.length} 首条 revision=${hist[0]?.revision} 末条=${hist[hist.length - 1]?.revision}`)
+  check(section, '导入侧同界：data.js slice(-20)=HISTORY_WINDOW、block 钳制引用 BLOCK_KIND_MAX/BLOCK_DETAIL_MAX',
+    dataSameWindow && clampsSame,
+    `导入滑窗=${dataWindow ? dataWindow[1] : '未找到'} 钳制同源=${clampsSame}`)
+
+  // ── ⑥ stores 合一：state.tasks 写点只剩三方（owner TaskManager / 持久化 store.js / 导入 data.js） ──
+  const walkJs = (dir) => readdirSync(dir, { withFileTypes: true })
+    .flatMap((entry) => (entry.isDirectory() ? walkJs(join(dir, entry.name)) : [join(dir, entry.name)]))
+    .filter((file) => file.endsWith('.js'))
+  const touching = walkJs(join(root, 'src', 'host'))
+    .filter((file) => readFileSync(file, 'utf8').includes('state.tasks'))
+    .map((file) => file.slice(root.length + 1).replace(/\\/g, '/'))
+  check(section, 'state.tasks 写点三方且仅三方（TaskManager 唯一 owner；无第二写入方）',
+    touching.length === 3 && touching.includes('src/host/task.js')
+      && touching.includes('src/host/store.js') && touching.includes('src/host/routes/data.js'),
+    touching.sort().join(','))
+
+  // ── ⑦ phase 渲染映射 + 工具字段跨段一致：相位键 = host 六相位 + none；六摘录字段 ∈ 真源视图与 taskStore ──
+  const toneBlock = (() => {
+    const at = canvas.indexOf('const TASK_PHASE_TONE = {')
+    if (at < 0) return ''
+    const end = canvas.indexOf('}', at)
+    return at >= 0 && end > at ? canvas.slice(at, end) : ''
+  })()
+  const toneKeys = [...toneBlock.matchAll(/^\s+([a-z]+):/gm)].map((m) => m[1])
+  const phaseKeysSame = toneKeys.length === 7
+    && JSON.stringify([...toneKeys].sort()) === JSON.stringify([...PHASES, 'none'].sort())
+  const liveView = mgr.get('s-tl')
+  const EXCERPT = ['phase', 'revision', 'roundsStarted', 'maxRounds', 'blocked', 'objective']
+  const fieldsInView = EXCERPT.every((field) => field in liveView)
+  const fieldsInStore = EXCERPT.every((field) => apiShard.includes(field + ':'))
+  check(section, 'phase 渲染键 = host TASK_PHASES + none（TASK_PHASE_TONE 七键同源）',
+    phaseKeysSame, toneKeys.join(',') || 'TASK_PHASE_TONE 未找到')
+  check(section, 'flow_status 六摘录字段 ∈ 真源 TaskView 且 ∈ 客户端 taskStore 字段表（工具面与存储不漂移）',
+    fieldsInView && fieldsInStore,
+    `视图内=${fieldsInView} taskStore 内=${fieldsInStore}`)
+}
+
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
 {
   const section = 'meta-guard'
-  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task', 'runtime-smoke', 'tool-task']
+  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task', 'runtime-smoke', 'tool-task', 'task-lifecycle']
   const seen = new Set(results.map((r) => r.section))
   const missing = REQUIRED_SECTIONS.filter((name) => !seen.has(name))
   check(section, '必需 section 全部执行（routing 曾被吞进 4.6KB 注释静默失效）', missing.length === 0, missing.length ? '缺失: ' + missing.join(',') : '')

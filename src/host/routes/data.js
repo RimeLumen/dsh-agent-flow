@@ -1,7 +1,7 @@
 /*! dsh-agent-flow v0.1.0 | Copyright (c) 2026 RimeLumen | MIT License */
 import { DEFAULT_PREFS, clampPref } from '../store.js'
 import { normalizeProfile } from '../selection.js'
-import { DEFAULT_MAX_ROUNDS, TASK_PHASES } from '../task.js'
+import { BLOCK_DETAIL_MAX, BLOCK_KIND_MAX, DEFAULT_MAX_ROUNDS, TASK_PHASES } from '../task.js'
 import { normalizeWorkflow } from '../flow/model.js'
 import { queryParam, readString, writeJson } from './http.js'
 
@@ -18,8 +18,10 @@ function normalizeTaskSnapshot(raw) {
     && typeof raw.blocked.kind === 'string' && raw.blocked.kind.trim() !== ''
     && typeof raw.blocked.detail === 'string' && raw.blocked.detail.trim() !== ''
     ? {
-        kind: raw.blocked.kind.trim().slice(0, 64),
-        detail: raw.blocked.detail.trim().slice(0, 500),
+        // 导入钳制引用 task.js 单一真源（Task 9 C 组：原字面量 64/500 与写路径
+        // BLOCK_KIND_MAX/BLOCK_DETAIL_MAX 两处硬编码，改值必漂移——现同源同界）。
+        kind: raw.blocked.kind.trim().slice(0, BLOCK_KIND_MAX),
+        detail: raw.blocked.detail.trim().slice(0, BLOCK_DETAIL_MAX),
         sinceRound: Number.isFinite(Number(raw.blocked.sinceRound)) ? Math.max(0, Math.floor(Number(raw.blocked.sinceRound))) : 0,
         rounds: Number.isFinite(Number(raw.blocked.rounds)) ? Math.max(0, Math.floor(Number(raw.blocked.rounds))) : 0,
       }

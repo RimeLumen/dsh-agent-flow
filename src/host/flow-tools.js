@@ -200,7 +200,7 @@ export function setupFlowTools(deps, register) {
           // （casRevision）：null/''/boolean/对象/缺省一律不带 CAS。
           expectedRevision: {
             type: 'number',
-            description: 'Compare-and-set precondition: publish only if the current task revision (from flow_status) equals this value. Pass it when several turns or tools may publish concurrently; a mismatch is refused with status=revision-conflict plus the current revision, and no canvas is written. Omit for last-write-wins.',
+            description: 'Compare-and-set precondition: publish only if the current task revision (from flow_status) equals this value. Pass it when several turns or tools may publish concurrently; a mismatch is refused with status=revision-conflict plus the current revision, and no canvas is written. Omit for last-write-wins. In phase "none" (this session has no task yet) the baseline revision is 0.',
           },
           phases: {
             type: 'array',
@@ -215,13 +215,13 @@ export function setupFlowTools(deps, register) {
                   items: {
                     type: 'object',
                     properties: {
-                      title: { type: 'string' },
-                      kind: { type: 'string' },
-                      prompt: { type: 'string' },
-                      detail: { type: 'string' },
-                      tool: { type: 'string' },
-                      args: { type: 'string' },
-                      allowDangerous: { type: 'boolean' },
+                      title: { type: 'string', description: 'Subtask title (required).' },
+                      kind: { type: 'string', description: 'Optional node kind: agent.task (default), tool.call, human.checkpoint, io.output, inject.skill, flow.wait, flow.parallel, branch.condition…' },
+                      prompt: { type: 'string', description: 'What to do in this subtask (for agent.task / human.checkpoint).' },
+                      detail: { type: 'string', description: 'Extra detail for the node summary.' },
+                      tool: { type: 'string', description: 'Tool name for kind=tool.call.' },
+                      args: { type: 'string', description: 'JSON string of tool arguments for kind=tool.call.' },
+                      allowDangerous: { type: 'boolean', description: 'Set true only for a deliberately dangerous tool call.' },
                       reliesOn: {
                         type: 'array',
                         items: { type: 'string' },
@@ -285,6 +285,11 @@ export function setupFlowTools(deps, register) {
           // 迁移 +1；mutateTask 全迁移 revision++）。不上浮就等于把
           // REVISION_CONFLICT/PHASE_CONFLICT 吞掉，agent 无法带 revision 重试。
           const taskAfter = tasks?.get?.(sessionId) ?? null
+          // 受理判据的窄场景（Task 8 评审 I-2，明示而非掩盖）：taskBefore=null 且并发
+          // 的他人 publish 先落地时，本轮即使被任务侧拒绝，taskAfter.revision>=1 也会
+          // 判成「已受理」——画布确实更新了，只是轮次记在别人名下。精确判受理需要发布前
+          // 对任务加锁/串行化；当前取「不误拒」的双轨安全取向：宁可漏报一次冲突提示，
+          // 不让合法发布被自己的判据误杀。
           const roundAccepted = !tasks ? true
             : (!taskAfter ? false
               : (!taskBefore ? taskAfter.revision >= 1
@@ -295,7 +300,7 @@ export function setupFlowTools(deps, register) {
               : (expectedRevision !== undefined && taskAfter.revision !== expectedRevision ? 'REVISION_CONFLICT' : 'PHASE_CONFLICT'))
           const taskOut = published.task ?? taskAfter ?? null
           const taskNote = taskError
-            ? `注意：任务侧未受理本轮发布（${taskError}，phase=${taskAfter?.phase ?? 'none'}，revision=${taskAfter?.revision ?? 0}）——画布已更新，但任务轮次/相位没动。按相位处理后再发布（paused 先 resume、blocked 先解除原因、complete/disarmed 先 flow_task clear）；带 revision 做 CAS 请以 flow_status 的最新值为准。\n`
+            ? `注意：任务侧未受理本轮发布（${taskError}，phase=${taskAfter?.phase ?? 'none'}，revision=${taskAfter?.revision ?? 0}）——画布已更新，但任务轮次/相位没动。按相位处理后再发布（paused 先 resume、blocked 先解除原因、complete/disarmed 先 flow_task clear）；带 revision 做 CAS 请以 flow_status 的最新值为准。该标签由 revision 判据推断，存储/校验类根因（STORE_WRITE、VALIDATION）也会落在此标签上——排障看插件日志。\n`
             : ''
           // R6 确认模式（用户指令）：画布滑条运行时切换（prefs 优先），config 默认兜底
           const activeConfirmMode = store.state.prefs?.confirmMode === 'manual' ? 'manual'
@@ -545,7 +550,7 @@ export function setupFlowTools(deps, register) {
       const disposeTask = register({
         name: 'flow_task',
         description:
-          'Drive this session\'s task lifecycle manually: one call performs exactly one of pause, resume, block, complete, clear as a complete transaction (revision bump plus a history entry). Use it when the task itself must change phase and the canvas menus are not at your disposal — pausing or resuming work, reporting a concrete blocking condition, marking the objective complete, or clearing the task to start fresh. Do not use it to publish plans (flow_plan does that) or to report step progress (flow_progress does that). Check ok before reading anything else: when ok is true, task is the post-action task view; when ok is false, error says why and revision (when present) is the current revision to retry with. Errors: REVISION_CONFLICT (stale expectedRevision), PHASE_CONFLICT (the action is not legal from the current phase), BLOCK_REASON_REQUIRED (block without detail), PLAN_NOT_CONFIRMED / RUN_NOT_SUCCEEDED (complete preconditions: plan confirmed and run succeeded), NO_TASK (this session has no task yet). complete is terminal: there is no complete→active transition — after completing, the way to start new work is flow_task action clear (the task goes disarmed, history is kept) followed by a fresh flow_plan publish.',
+          'Drive this session\'s task lifecycle manually: one call performs exactly one of pause, resume, block, complete, clear as a complete transaction (revision bump plus a history entry). Use it when the task itself must change phase and the canvas menus are not at your disposal — pausing or resuming work, reporting a concrete blocking condition, marking the objective complete, or clearing the task to start fresh. Do not use it to publish plans (flow_plan does that) or to report step progress (flow_progress does that). Check ok before reading anything else: when ok is true, task is the post-action task view; when ok is false, error says why and revision (when present) is the current revision to retry with. Errors: REVISION_CONFLICT (stale expectedRevision), PHASE_CONFLICT (the action is not legal from the current phase — read flow_status for the current phase; from blocked the only exit is clear), BLOCK_REASON_REQUIRED (block without detail), PLAN_NOT_CONFIRMED / RUN_NOT_SUCCEEDED (complete preconditions: plan confirmed and run succeeded), NO_TASK (this session has no task yet). If an error is not in this table (INTERNAL means this plugin was assembled degraded, VALIDATION means the call itself was malformed), follow the returned text. complete is terminal: there is no complete→active transition — after completing, the way to start new work is flow_task action clear (the task goes disarmed, history is kept) followed by a fresh flow_plan publish.',
         parameters: {
           type: 'object',
           properties: {
