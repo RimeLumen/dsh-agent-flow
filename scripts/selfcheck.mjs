@@ -711,6 +711,29 @@ function check(section, label, ok, extra) {
     clientSrc.includes('next.checkpoint = null') && clientSrc.includes('pushLog(state.logs'))
   check(section, '06-shell/08-canvas 仍可按名引用 activeRun（合一桥未断）',
     clientSrc.includes('const activeRun = taskStore') && clientSrc.includes('useStoreValue(activeRun)'))
+  // ── 关键语义咬合（Task 6.5 门禁补丁）──
+  // 背景：以上 11 条全是「文本在/不在」，抓不到顺序与行为语义。Task 6 评审变异实测：
+  // M2b 删去抖三元、M3 spread 顺序回退、M4 删 hub 共享——三者全绿漏防（M3 正是
+  // harness 抓到的 runId:null 覆写真 bug）。以下 3 条把这三处语义钉住。
+  // ① spread 顺序：resetRunFields 必须铺在 mapped 之前。反了就是用 reset 的
+  // runId:null 覆写新一轮 runRef.runId（store 的 run 指针永远对不上 host）。
+  const mergeBody = (() => {
+    const s = apiShard.indexOf('function mergeTaskView(')
+    const e = apiShard.indexOf('\n    }', s)
+    return s >= 0 && e > s ? apiShard.slice(s, e) : ''
+  })()
+  const resetAt = mergeBody.indexOf('...resetRunFields()')
+  const mappedAt = mergeBody.indexOf('...mapped')
+  check(section, 'mergeTaskView spread 顺序：resetRunFields 在 mapped 前',
+    resetAt >= 0 && mappedAt > resetAt, `reset@${resetAt} mapped@${mappedAt}`)
+  // ② 去抖三元：稳态 TaskView 字段没变就返回 prev（不通知订阅者）。删了它每 4s
+  // 一次全量重渲染，#301 风暴防护少一环（评审变异 M2b）。
+  check(section, 'loadTask 去抖三元（字段没变不通知订阅者）',
+    apiShard.includes('return taskViewKey(merged) === taskViewKey(prev) ? prev : merged'))
+  // ③ hub 共享：同 runId 多组件共用一条 SSE。删了共享每挂一份多开一条流，
+  // 同帧被 applyFrame 两次（logs/toolCalls 重复，评审变异 M4）。
+  check(section, 'useRunStream 按 runId 共享单条流（hub get + entry.closed 关流标志）',
+    apiShard.includes('let entry = runStreamHub.runs.get(runId)') && apiShard.includes('entry.closed') && apiShard.includes('closed: false'))
 }
 
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
@@ -765,6 +788,11 @@ function check(section, label, ok, extra) {
 {
   const section = 'scope-guard'
   const SPLIT_FNS = ['clampZoom', 'computeContentBounds', 'laneRankOf', 'topLevelNodes', 'childrenByParentOf', 'nodeStatusOf', 'edgeStateOf', 'routeKeyOf', 'cachedEdgePath', 'measureEdgeMids', 'mergeEdgeMids', 'thumbLayout', 'thumbSpanStyle']
+  // Task 6.5 门禁补丁：第二名单 = Task 6 新增的 03-api 顶层声明。03-api 分片在
+  // factory 内多一层包装，与 createStore/useStoreValue/applyFrame/pushLog 同在
+  // depth 2（Task 6 报告 §2.4 作用域自查实测口径）。taskHub/runStreamHub 是
+  // const 对象声明而非 function 声明，匹配口径对第二名单同时认两种声明行。
+  const TASK6_FNS = ['emptyTaskState', 'taskViewToState', 'taskViewKey', 'mergeTaskView', 'loadTask', 'taskHub', 'useTask', 'runStreamHub', 'useRunStream']
   const built = readFileSync(join(root, 'src', 'client.js'), 'utf8')
   const lines = built.split(String.fromCharCode(10))
   let depth = 0
@@ -773,15 +801,26 @@ function check(section, label, ok, extra) {
     for (const name of SPLIT_FNS) {
       if (!(name in depths) && line.includes("function " + name + "(")) depths[name] = depth
     }
+    for (const name of TASK6_FNS) {
+      if (!(name in depths) && (line.includes("function " + name + "(") || line.includes("const " + name + " = "))) depths[name] = depth
+    }
     for (const ch of line) {
       if (ch === "{") depth += 1
       else if (ch === "}") depth -= 1
     }
   }
   const missing = SPLIT_FNS.filter((name) => !(name in depths))
-  const uniq = [...new Set(Object.values(depths))]
+  const uniq = [...new Set(SPLIT_FNS.map((name) => depths[name]).filter((d) => d !== undefined))]
+  const task6Missing = TASK6_FNS.filter((name) => !(name in depths))
+  const task6Uniq = [...new Set(TASK6_FNS.map((name) => depths[name]).filter((d) => d !== undefined))]
   check(section, '拆分函数全部存在', missing.length === 0, missing.length ? '缺: ' + missing.join(',') : SPLIT_FNS.length + ' 个')
   check(section, '拆分函数全部同层（无嵌套错位）', uniq.length === 1 && uniq[0] === 1, '深度集合 [' + uniq.join(',') + ']（期望 [1]）')
+  // 第二名单：存在性 + 同层。深度必须全等于 2——等于 1 说明 03-api 分片被提到
+  // 工厂外层（边界表漂移），三层说明整段被包进块语句（嵌套声明事故类）
+  check(section, 'Task 6 顶层声明全部存在（03-api 9 项）', task6Missing.length === 0,
+    task6Missing.length ? '缺: ' + task6Missing.join(',') : TASK6_FNS.length + ' 个')
+  check(section, 'Task 6 顶层声明全部同层（depth 2，不得 depth 1 也不得三层）',
+    task6Uniq.length === 1 && task6Uniq[0] === 2, '深度集合 [' + task6Uniq.join(',') + ']（期望 [2]）')
   // 空壳防护：function 声明行的下一行不能紧接另一个 function 声明（step2 事故特征）
   const src = readFileSync(join(root, 'src', 'client', '05-engine.js'), 'utf8').split(String.fromCharCode(10))
   const hollow = src.filter((l, i) => /^\s+function \w+\(.*\) \{\s*$/.test(l) && /^\s+function \w+\(/.test(src[i + 1] ?? ""))
