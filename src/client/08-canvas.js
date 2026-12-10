@@ -828,7 +828,13 @@
         try {
           return build()
         } catch (error) {
-          setError(`${name} 渲染失败已降级：${error instanceof Error ? error.message : String(error)}`.slice(0, 120))
+          // #301 根治（真机 LOOP#301：合并后流程点「自动整理」→ Minified React error #301：
+          // 渲染期同步 setState 是 React #301 的直接机制）。渲染期调 setState 时 React
+          // 不等事件/effect、立即重渲染本组件；若每轮渲染都排下更新（无收敛条件——
+          // 如此处：数据没变 → 视图同样 throw → 同样上报），25 轮后抛
+          // "Too many re-renders"。降级上报因此移出渲染期（微任务）：setState 发生在
+          // 渲染之外，同值上报由 React eager bailout 收敛，渲染期排更新数归零。
+          queueMicrotask(() => setError(`${name} 渲染失败已降级：${error instanceof Error ? error.message : String(error)}`.slice(0, 120)))
           return null
         }
       }
@@ -1902,8 +1908,12 @@
         : null
 
       // R6 选中边置顶：选中边的 g 排到最后（DOM 后者在上）——选中后再拖手柄不怕节点遮挡
+      // #301 触发侧根治：edgeList 的 null 项（视口裁剪 / 悬空边，P2 语义：整条边不渲染）
+      // 不是 vnode——R6 置顶排序直接取 item.key 会抛 TypeError 进 safeView catch。
+      // filter(Boolean) 与 R6 前「数组含 null、React 渲染 null children 为空」等价，
+      // 置顶排序语义不变。
       const edgesView = safeView('edges', () => {
-        const all = [...edgeList, ...bindEdges, ...depEdges]
+        const all = [...edgeList, ...bindEdges, ...depEdges].filter(Boolean)
         const picked = all.filter((item) => item.key === selectedEdgeId)
         return picked.length > 0 ? [...all.filter((item) => item.key !== selectedEdgeId), ...picked] : all
       })

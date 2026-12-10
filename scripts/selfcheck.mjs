@@ -733,6 +733,69 @@ function extractDecl(src, marker) {
 }
 
 
+// ── 19a. 渲染期 setState 根治守护（真机 LOOP#301：合并后流程点「自动整理」→ React #301）──
+// 背景（本轮定位，探针实跑复现）：#301 的放大机制是 safeView 的 catch 在【渲染期】
+// 同步 setError——React 渲染期 setState 无收敛条件时立即重渲染本组件，数据没变 →
+// 视图同样 throw → 同样上报，25 轮后抛 "Too many re-renders"（react.dev #301）。
+// 触发侧是 edgesView 置顶排序对 edgeList 的 null 项（P2 视口裁剪/悬空边）取 .key。
+// 双断言各自咬住一侧：① catch 内 setError 必须迟于调度原语（渲染期零 setState），
+// 且用【提取的真实 safeView 代码】实跑证伪（文本游戏骗不过去）；② edgesView 的
+// .key 访问必须被 null 守卫覆盖（filter(Boolean) / item && item.key 二者皆认）。
+{
+  const section = 'render-setstate-guard'
+  const canvas = readFileSync(join(root, 'src', 'client', '08-canvas.js'), 'utf8')
+
+  // ① catch 块提取：safeView 整体（extractDecl 括号配平）→ 再取 catch 子块
+  const safeViewBlock = extractDecl(canvas, 'const safeView = (name, build) => {')
+  const catchAt = safeViewBlock.indexOf('} catch (')
+  const catchBodyOpen = safeViewBlock.indexOf('{', catchAt)
+  let catchDepth = 0
+  let catchEnd = -1
+  for (let i = catchBodyOpen; i < safeViewBlock.length; i += 1) {
+    if (safeViewBlock[i] === '{') catchDepth += 1
+    else if (safeViewBlock[i] === '}') {
+      catchDepth -= 1
+      if (catchDepth === 0) { catchEnd = i; break }
+    }
+  }
+  const catchBody = catchAt >= 0 && catchEnd > catchBodyOpen ? safeViewBlock.slice(catchBodyOpen, catchEnd) : ''
+  check(section, 'safeView catch 块可提取（守卫自身没被重构掉）', catchBody !== '', catchBody === '' ? '抽取失败' : '')
+  // 迟于调度：setError( 的下标必须大于调度原语（queueMicrotask / Promise.then / setTimeout）的下标——
+  // 同步回退（HEAD 形态：setError( 直接出现在 catch 顶层）即 deferAt<0 或顺序颠倒 → 转红
+  const deferAt = catchBody.search(/(queueMicrotask|Promise\.resolve\(\)\.then|setTimeout)\s*\(/)
+  const setErrorAt = catchBody.indexOf('setError(')
+  check(section, '#301 根治①：catch 内 setError 迟于调度原语（渲染期零同步 setState）',
+    deferAt >= 0 && setErrorAt > deferAt, `defer@${deferAt} setError@${setErrorAt}`)
+  // ② edgesView 的 .key 访问必须被 null 守卫覆盖（filter(Boolean) 与 item && item.key 皆认）
+  const edgesBlock = extractDecl(canvas, 'const edgesView = safeView(')
+  const keyAccesses = [...edgesBlock.matchAll(/\.key/g)].length
+  const nullGuard = /\.filter\(Boolean\)/.test(edgesBlock) || /item && item\.key/.test(edgesBlock)
+  check(section, '#301 根治②：edgesView 的 .key 访问有 null 守卫（P2 裁剪 null 项不再抛错）',
+    nullGuard && keyAccesses >= 2, `key 访问 ${keyAccesses} 处，守卫=${nullGuard}`)
+  // ③ 实跑证伪：提取真实 safeView 源码执行——同步期（渲染中）setError 必须为 0 次，
+  // 微任务冲刷后恰好 1 次（降级上报功能不回退）。文本断言可被「写得像但没接」骗过，
+  // 这段直接跑代码：同步回退即 syncCalls=1 → 红；删调度即 totalCalls=0 → 红。
+  let syncCalls = 0
+  let totalCalls = 0
+  try {
+    let inRender = true
+    const setError = () => { totalCalls += 1; if (inRender) syncCalls += 1 }
+    const safeViewFn = new Function('setError', safeViewBlock + String.fromCharCode(10) + 'return safeView')(setError)
+    const degraded = safeViewFn('edges', () => { throw new TypeError("Cannot read properties of null (reading 'key')") })
+    inRender = false
+    for (let i = 0; i < 4; i += 1) await Promise.resolve()
+    check(section, '#301 根治③（实跑）：视图抛错时 catch 返回 null 且渲染期零 setState',
+      degraded === null && syncCalls === 0, `返回=${degraded === null ? 'null' : String(degraded)} 渲染期 setError=${syncCalls}`)
+    check(section, '#301 根治③（实跑）：降级上报经微任务送达（恰好 1 次）',
+      totalCalls === 1, `冲刷后 setError=${totalCalls}`)
+  } catch (problem) {
+    check(section, '#301 根治③（实跑）：safeView 提取代码可执行', false, String(problem?.message ?? problem))
+  }
+  // ④ 触发侧契约保留：edgeList 仍允许返回 null（P2 视口裁剪语义），守卫因此必须长期在岗
+  check(section, 'P2 裁剪语义保留（edgeList 仍产出 null 项，守卫不可退场）',
+    canvas.includes('if (!edgePinned && !inViewEdge(edge)) return null'), '')
+}
+
 // ── 19b. 高并发压力基准（40 节点/51 边/4 泳道：布局无重叠+路由无穿模+耗时预算）──
 {
   const section = 'stress'
@@ -1617,7 +1680,7 @@ function extractDecl(src, marker) {
 // ── 20. 门禁元断言（防整节被静默吞掉/漏执行）──
 {
   const section = 'meta-guard'
-  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'client-task-merge', 'render-task', 'runtime-smoke', 'tool-task', 'task-lifecycle']
+  const REQUIRED_SECTIONS = ['shards-gate', 'routing', 'anchor', 'edge-interact', 'layout', 'merge-lane', 'log-gov', 'loop-guard', 'storm-guard', 'render-setstate-guard', 'client-task-merge', 'render-task', 'runtime-smoke', 'tool-task', 'task-lifecycle']
   const seen = new Set(results.map((r) => r.section))
   const missing = REQUIRED_SECTIONS.filter((name) => !seen.has(name))
   check(section, '必需 section 全部执行（routing 曾被吞进 4.6KB 注释静默失效）', missing.length === 0, missing.length ? '缺失: ' + missing.join(',') : '')
