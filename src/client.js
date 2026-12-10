@@ -6349,6 +6349,17 @@ window.__ModuleLoader__.load({
         if (next >= 0) focusNode(tourStops[next].id)
       }, [tourStops, focusNode])
 
+      // 徽章菜单点外关闭（徽章自身 stopPropagation + closest 双保险，避免「开即关」）
+      useEffect(() => {
+        if (!taskMenuOpen) return undefined
+        const onDown = (event) => {
+          if (event.target && typeof event.target.closest === 'function' && event.target.closest('.daf-task-phase')) return
+          setTaskMenuOpen(false)
+        }
+        window.addEventListener('pointerdown', onDown)
+        return () => window.removeEventListener('pointerdown', onDown)
+      }, [taskMenuOpen])
+
       if (!current) {
         return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, 'data-pan': spaceHeld ? 'true' : undefined, 'data-camera': cameraState, 'data-busy': sessionBusy ? 'true' : undefined, 'data-connecting': connecting ? 'true' : undefined, style: { height: '100%', minHeight: 0 } },
           h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),
@@ -6592,17 +6603,6 @@ window.__ModuleLoader__.load({
         setTaskBlockDraft('')
         await runTaskAction('block', { kind: 'user-stop', detail })
       }
-
-      // 徽章菜单点外关闭（徽章自身 stopPropagation + closest 双保险，避免「开即关」）
-      useEffect(() => {
-        if (!taskMenuOpen) return undefined
-        const onDown = (event) => {
-          if (event.target && typeof event.target.closest === 'function' && event.target.closest('.daf-task-phase')) return
-          setTaskMenuOpen(false)
-        }
-        window.addEventListener('pointerdown', onDown)
-        return () => window.removeEventListener('pointerdown', onDown)
-      }, [taskMenuOpen])
 
       return h('div', { className: 'daf-scope', 'data-contrast': highContrast ? 'high' : 'normal', 'data-theme': themeAttr, 'data-motion': motionOff ? 'off' : undefined, style: { height: '100%', minHeight: 0 } },
         h(StyleTag, { css: BASE_CSS + CANVAS_CSS }),

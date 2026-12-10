@@ -1711,6 +1711,27 @@ function extractDecl(src, marker) {
   check(section, '无空壳 function 声明（声明行紧邻下一声明）', hollow.length === 0, hollow.length + ' 处')
 }
 
+// ── 23b. hook 顺序守护（真机 React #310：hook 落在 if (!current) 早退之后 → 渲染间 hook 数变化）──
+{
+  const section = "hook-order-guard"
+  const canvasLines = readFileSync(join(root, "src", "client", "08-canvas.js"), "utf8").split(String.fromCharCode(10))
+  const fnStart = canvasLines.findIndex((l) => l.includes("function CanvasTab("))
+  if (fnStart < 0) {
+    check(section, "CanvasTab 函数存在", false, "未找到 function CanvasTab(")
+  } else {
+    const earlyIdx = canvasLines.findIndex((l, i) => i > fnStart && l.trim() === "if (!current) {")
+    const hookRe = /use(State|Ref|Effect|Memo|Callback|SyncExternalStore|Reducer)\(/
+    const hookLines = []
+    for (let i = fnStart; i < canvasLines.length; i += 1) {
+      if (hookRe.test(canvasLines[i])) hookLines.push(i)
+    }
+    check(section, "CanvasTab 存在早退点", earlyIdx >= 0, "未找到 if (!current) {")
+    const after = hookLines.filter((n) => n > earlyIdx)
+    const lastHook = hookLines.length ? hookLines[hookLines.length - 1] + 1 : 0
+    check(section, "无 hook 落在早退点之后（React #310 防线）", after.length === 0, after.length ? "hook 行: " + after.map((n) => n + 1).join(",") : "末 hook 行 " + lastHook + " < 早退 " + (earlyIdx + 1))
+  }
+}
+
 // ── 汇总 ──
 const bySection = new Map()
 for (const r of results) {
